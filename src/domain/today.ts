@@ -22,6 +22,16 @@ export function nextItem(items: Item[], statusOf: (key: string) => ItemStatus): 
   return items.find((it) => it.type !== 'note' && statusOf(it.key) === 'todo');
 }
 
+/**
+ * 详情页处理完当前项后要跳去哪一项：整份旅程里当前项之后第一个待完成的；
+ * 后面没有就回到前面最早还没处理的；全部处理完返回 undefined。
+ */
+export function followingItem(items: Item[], currentKey: string, statusOf: (key: string) => ItemStatus): Item | undefined {
+  const i = items.findIndex((it) => it.key === currentKey);
+  const rest = [...items.slice(i + 1), ...items.slice(0, Math.max(i, 0))];
+  return nextItem(rest, statusOf);
+}
+
 /** 比原定开始时间晚了多少分钟（只在当天、有开始时间、已经过了时才有） */
 export function lateBy(day: Day, it: Pick<Item, 'start'>, at: Date = new Date()): number | undefined {
   if (!it.start || !isToday(day, at)) return undefined;
