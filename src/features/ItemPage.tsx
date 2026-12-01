@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import p from './Page.module.css';
@@ -29,6 +29,8 @@ import {
   TYPE_LABEL,
 } from '../domain/rules';
 import { copyWithToast, openExternal } from '../links/openLink';
+import { toast } from '../store/ui';
+import { followingItem } from '../domain/today';
 import { isLinkDoc, OFFLINE_LABEL, offlineState } from '../domain/bookings';
 import { BookingFooter } from '../components/BookingExtras';
 import { PassViewer } from '../components/PassViewer';
@@ -78,6 +80,8 @@ export default function ItemPage() {
   const [srcOpen, setSrcOpen] = useState(false);
   const [show, setShow] = useState(false);
   const [addrOpen, setAddrOpen] = useState(false);
+  // 防连点：刚跳到下一项的瞬间，按钮在同一位置，第二下不能把下一项也标掉
+  const lockUntil = useRef(0);
 
   if (item === null) return <Navigate to="/itinerary" replace />;
   if (!item || !td) return <Screen tab="itinerary" header={<BackHeader title="行程详情" />}>{null}</Screen>;
@@ -94,6 +98,33 @@ export default function ItemPage() {
   const hasBooking = !!item.bookingRef || docs.length > 0 || item.type === 'flight' || item.type === 'lodging';
   const metaRows = Object.entries(item.meta ?? {});
   const set = (s: 'todo' | 'done' | 'skipped') => void setItemStatus(td.trip.id, item.key, s);
+  // 底部「标记完成 / 跳过」：先存好状态，再跳到下一个待办；提示里可以撤销
+  const finish = async (s: 'done' | 'skipped') => {
+    // item.id !== itemId：新一项还没读出来，屏幕上还是上一项
+    if (item.id !== itemId || Date.now() < lockUntil.current) return;
+    lockUntil.current = Date.now() + 800;
+    const tripId = td.trip.id;
+    const { id, key, title } = item;
+    try {
+      await setItemStatus(tripId, key, s);
+    } catch {
+      lockUntil.current = 0;
+      toast('保存失败，请再试一次');
+      return;
+    }
+    const next = followingItem(td.items, key, (k) => statusOf(td, k));
+    nav(next ? `/item/${next.id}` : `/itinerary/${tripId}`, { replace: true });
+    const done = s === 'done' ? '已完成' : '已跳过';
+    const short = title.length > 8 ? `${title.slice(0, 8)}…` : title;
+    toast(next ? `${done}「${short}」` : '全部完成', {
+      label: '撤销',
+      onClick: () =>
+        void setItemStatus(tripId, key, 'todo').then(() => {
+          nav(`/item/${id}`, { replace: true });
+          toast('已撤销');
+        }),
+    });
+  };
   const openDoc = (id: string) => nav(`/doc/${id}?item=${encodeURIComponent(item.key)}`);
   const navUrl = navLink(item, day.tz, settings);
   // 地址卡的「请带我到这里」按地点所在时区：第一天的航班在出发地
@@ -113,10 +144,10 @@ export default function ItemPage() {
       bottom={
         status === 'todo' ? (
           <>
-            <Button icon="CheckCircle2" onClick={() => set('done')}>
+            <Button icon="CheckCircle2" onClick={() => void finish('done')}>
               标记完成
             </Button>
-            <Button variant="outline" style={{ flex: '0 0 var(--w-skip)' }} onClick={() => set('skipped')}>
+            <Button variant="outline" style={{ flex: '0 0 var(--w-skip)' }} onClick={() => void finish('skipped')}>
               跳过
             </Button>
           </>

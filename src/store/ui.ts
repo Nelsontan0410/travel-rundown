@@ -13,9 +13,15 @@ interface ImportDraft {
   fileName?: string;
 }
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface UIState {
-  toast: { id: number; text: string } | null;
-  showToast: (text: string) => void;
+  toast: { id: number; text: string; action?: ToastAction } | null;
+  /** 带按钮（如「撤销」）的提示停留 5 秒 */
+  showToast: (text: string, action?: ToastAction) => void;
   draft: ImportDraft | null;
   setDraft: (d: ImportDraft | null) => void;
   pasteText: string;
@@ -50,10 +56,10 @@ function writeDraft(t: string) {
 
 export const useUI = create<UIState>((set) => ({
   toast: null,
-  showToast: (text) => {
+  showToast: (text, action) => {
     clearTimeout(timer);
-    set({ toast: { id: Date.now(), text } });
-    timer = setTimeout(() => set({ toast: null }), 2000);
+    set({ toast: { id: Date.now(), text, action } });
+    timer = setTimeout(() => set({ toast: null }), action ? 5000 : 2000);
   },
   draft: null,
   setDraft: (draft) => set({ draft }),
@@ -71,4 +77,4 @@ export const useUI = create<UIState>((set) => ({
   selectDay: (tripId, dayId) => set((s) => ({ selectedDay: { ...s.selectedDay, [tripId]: dayId } })),
 }));
 
-export const toast = (text: string) => useUI.getState().showToast(text);
+export const toast = (text: string, action?: ToastAction) => useUI.getState().showToast(text, action);

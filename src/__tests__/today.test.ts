@@ -1,6 +1,6 @@
 // 2026-10 第一批 ⑤：「今天」页
 import { describe, expect, it } from 'vitest';
-import { fmtLate, lateBy, lodgingTonight, nextItem, pickToday, scheduledNow } from '../domain/today';
+import { fmtLate, followingItem, lateBy, lodgingTonight, nextItem, pickToday, scheduledNow } from '../domain/today';
 import type { Day, Item } from '../domain/types';
 
 const day = (index: number, date: string): Day => ({ id: `d${index}`, tripId: 't', index, date, tz: 'Asia/Tokyo', city: '札幌' });
@@ -43,5 +43,18 @@ describe('今天', () => {
     expect(lodgingTonight('2027-01-14', [hotel, one], dd)?.key).toBe('h');
     expect(lodgingTonight('2027-01-15', [hotel, one], dd)?.key).toBe('o');
     expect(lodgingTonight('2027-01-16', [hotel, one], dd)).toBeUndefined();
+  });
+});
+
+describe('详情页处理完跳下一项', () => {
+  const items = [item('a'), item('n', { type: 'note' }), item('b'), item('c')];
+  const st = (done: string[]) => (k: string) => (done.includes(k) ? ('done' as const) : ('todo' as const));
+  it('取后面第一个待完成，备注和已处理的不算', () => {
+    expect(followingItem(items, 'a', st([]))?.key).toBe('b');
+    expect(followingItem(items, 'a', st(['b']))?.key).toBe('c');
+  });
+  it('后面没有就回到最早未处理的；全部处理完为空；不会回到自己', () => {
+    expect(followingItem(items, 'c', st([]))?.key).toBe('a');
+    expect(followingItem(items, 'c', st(['a', 'b']))).toBeUndefined();
   });
 });

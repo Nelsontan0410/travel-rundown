@@ -242,8 +242,13 @@ export function Toast() {
   const t = useUI((st) => st.toast);
   if (!t) return null;
   return (
-    <div key={t.id} className={s.toast} role="status">
+    <div key={t.id} className={t.action ? `${s.toast} ${s.toastRaised}` : s.toast} role="status">
       {t.text}
+      {t.action && (
+        <button type="button" className={s.toastAction} onClick={t.action.onClick}>
+          {t.action.label}
+        </button>
+      )}
     </div>
   );
 }

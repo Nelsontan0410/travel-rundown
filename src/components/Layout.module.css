@@ -81,6 +81,9 @@
   background-color: var(--color-leather); background-image: var(--tex-leather), var(--grad-leather); color: var(--color-on-leather); border-radius: var(--radius-sm);
   box-shadow: var(--shadow-btn-primary); border: var(--border-w) solid var(--color-accent); padding: var(--space-2) var(--space-4); font-size: var(--fs-body); white-space: nowrap; animation: fade var(--duration) ease-out;
 }
+/* 带按钮的提示停留较久，要抬高到底部操作按钮上方 */
+.toast.toastRaised { bottom: calc(var(--h-tabbar) + var(--safe-bottom) + var(--h-btn-lg) + var(--space-4) * 3); }
+.toastAction { margin-left: var(--space-3); min-height: 44px; min-width: 44px; background: none; border: 0; color: inherit; font: inherit; font-weight: var(--fw-section); text-decoration: underline; cursor: pointer; }
 
 /* Sheet */
 .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 40; animation: fade var(--duration) ease-out; }
