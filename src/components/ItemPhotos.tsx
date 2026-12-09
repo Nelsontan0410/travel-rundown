@@ -6,6 +6,7 @@ import { useBlobUrl } from '../hooks/data';
 import { makeThumb, PHOTO_ACCEPT, PhotoError, processPhoto, storageErrorText } from '../lib/photo';
 import { saveItemPhoto } from '../db/repo';
 import { toast } from '../store/ui';
+import type { ItemPhotoLayout, ItemPhotoPos, ItemPhotoSize } from '../domain/types';
 
 /** 处理并保存用户选中的多张照片，返回保存好的 cloud:<sha256> 键列表 */
 export async function ingestItemPhotos(fileList: FileList | File[]): Promise<string[]> {
@@ -26,8 +27,19 @@ export async function ingestItemPhotos(fileList: FileList | File[]): Promise<str
   return keys;
 }
 
-function PhotoThumb({ photoKey, alt, full }: { photoKey: string; alt: string; full?: boolean }) {
-  const url = useBlobUrl(photoKey, !full);
+function PhotoThumb({
+  photoKey,
+  alt,
+  full,
+  natural,
+}: {
+  photoKey: string;
+  alt: string;
+  full?: boolean;
+  natural?: boolean;
+}) {
+  // 完整原图模式和全屏查看使用原图，保证长图文字清晰
+  const url = useBlobUrl(photoKey, !full && !natural);
   if (!url) {
     return (
       <span className={s.placeholder}>
@@ -35,25 +47,50 @@ function PhotoThumb({ photoKey, alt, full }: { photoKey: string; alt: string; fu
       </span>
     );
   }
-  return <img className={full ? s.viewerImg : s.img} src={url} alt={alt} loading="lazy" />;
+  return <img className={full ? s.viewerImg : natural ? s.imgFull : s.img} src={url} alt={alt} loading="lazy" />;
 }
 
-/** 行程详情页里的照片展示框：1 张为精致单图框，多张为横滑相册；点开全屏查看、继续添加或删除 */
+const SIZE_OPTS: { value: ItemPhotoSize; label: string }[] = [
+  { value: 'sm', label: '紧凑' },
+  { value: 'md', label: '适中' },
+  { value: 'full', label: '完整原图' },
+];
+
+/** 行程详情页里的照片展示框：支持自由调整位置、比例与大小；点开全屏查看、继续添加或删除 */
 export function ItemPhotoGallery({
   photos,
   title,
   busy,
+  layout,
+  hasMustDo,
+  spaced,
   onAdd,
   onRemove,
+  onLayoutChange,
 }: {
   photos: string[];
   title: string;
   busy?: boolean;
+  layout?: ItemPhotoLayout;
+  hasMustDo?: boolean;
+  spaced?: boolean;
   onAdd: () => void;
   onRemove: (key: string) => void;
+  onLayoutChange?: (next: ItemPhotoLayout) => void;
 }) {
   const [viewerIdx, setViewerIdx] = useState<number | null>(null);
+  const [adjusting, setAdjusting] = useState(false);
+  const [draftScale, setDraftScale] = useState<number | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const touchX = useRef<number | null>(null);
+
+  const pos: ItemPhotoPos = layout?.pos ?? 'top';
+  const size: ItemPhotoSize = layout?.size ?? 'md';
+  const scale = draftScale ?? layout?.scale ?? 100;
+
+  useEffect(() => {
+    setDraftScale(null);
+  }, [layout?.scale]);
 
   useEffect(() => {
     if (viewerIdx === null) return;
@@ -77,37 +114,147 @@ export function ItemPhotoGallery({
 
   if (!photos.length) return null;
 
+  const commitLayout = (patch: Partial<ItemPhotoLayout>) => {
+    const next: ItemPhotoLayout = {
+      pos: patch.pos ?? pos,
+      size: patch.size ?? size,
+      scale: patch.scale ?? scale,
+    };
+    onLayoutChange?.(next);
+    if (patch.pos && patch.pos !== pos) {
+      setTimeout(() => wrapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+    }
+  };
+
+  const posOpts: { value: ItemPhotoPos; label: string }[] = [
+    { value: 'top', label: '顶部' },
+    { value: 'afterMustDo', label: hasMustDo ? '清单下' : '中部' },
+    { value: 'bottom', label: '底部' },
+  ];
+
   const activeIdx = viewerIdx !== null ? Math.min(viewerIdx, photos.length - 1) : null;
   const activeKey = activeIdx !== null ? photos[activeIdx] : undefined;
+  const singleSizeCls = size === 'sm' ? s.singleSm : size === 'full' ? s.singleFull : s.singleMd;
+  const slideSizeCls = size === 'sm' ? s.slideSm : size === 'full' ? s.slideFull : s.slideMd;
+  const slideBasis = `${Math.round(74 * (scale / 100))}%`;
+  const slideMax = `${Math.round(272 * (scale / 100))}px`;
 
   return (
-    <div className={s.gallery}>
+    <div ref={wrapRef} className={`${s.gallery} ${spaced ? s.gallerySpaced : ''}`}>
       {photos.length === 1 ? (
-        <div className={s.singleWrap}>
-          <button type="button" className={s.singleBtn} aria-label={`查看「${title}」照片`} onClick={() => setViewerIdx(0)}>
-            <PhotoThumb photoKey={photos[0]} alt={title} />
+        <div className={s.singleWrap} style={scale < 100 ? { width: `${scale}%` } : undefined}>
+          <button type="button" className={`${s.singleBtn} ${singleSizeCls}`} aria-label={`查看「${title}」照片`} onClick={() => setViewerIdx(0)}>
+            <PhotoThumb photoKey={photos[0]} alt={title} natural={size === 'full'} />
           </button>
-          <button type="button" className={s.cornerAdd} disabled={busy} onClick={onAdd}>
-            <Icon name="Plus" size="chip" />
-            <span>{busy ? '处理中…' : '加照片'}</span>
-          </button>
+          <div className={s.cornerTools}>
+            {onLayoutChange && (
+              <button
+                type="button"
+                className={`${s.cornerPill} ${adjusting ? s.cornerPillOn : ''}`}
+                aria-expanded={adjusting}
+                aria-label="调整照片位置与大小"
+                onClick={() => setAdjusting((v) => !v)}
+              >
+                <Icon name="SlidersHorizontal" size="chip" />
+                <span>{adjusting ? '收起' : '调整'}</span>
+              </button>
+            )}
+            <button type="button" className={`${s.cornerPill} ${s.cornerIcon}`} aria-label="继续添加照片" disabled={busy} onClick={onAdd}>
+              <Icon name="Plus" size="chip" />
+            </button>
+          </div>
         </div>
       ) : (
-        <div className={s.strip}>
-          {photos.map((key, i) => (
-            <div key={key} className={s.slide}>
-              <button type="button" className={s.slideBtn} aria-label={`查看第 ${i + 1} 张照片`} onClick={() => setViewerIdx(i)}>
-                <PhotoThumb photoKey={key} alt={`${title} ${i + 1}`} />
+        <>
+          {onLayoutChange && (
+            <div className={s.stripHead}>
+              <button
+                type="button"
+                className={`${s.cornerPill} ${adjusting ? s.cornerPillOn : ''}`}
+                aria-expanded={adjusting}
+                aria-label="调整照片位置与大小"
+                onClick={() => setAdjusting((v) => !v)}
+              >
+                <Icon name="SlidersHorizontal" size="chip" />
+                <span>{adjusting ? '收起调整' : '调整排版'}</span>
               </button>
-              <span className={s.countBadge}>
-                {i + 1} / {photos.length}
-              </span>
             </div>
-          ))}
-          <button type="button" className={s.addSlide} disabled={busy} onClick={onAdd}>
-            <Icon name="Camera" size="md" />
-            <span>{busy ? '处理中…' : '加照片'}</span>
-          </button>
+          )}
+          <div className={s.strip}>
+            {photos.map((key, i) => (
+              <div key={key} className={s.slide} style={scale < 100 ? { flexBasis: slideBasis, maxWidth: slideMax } : undefined}>
+                <button type="button" className={`${s.slideBtn} ${slideSizeCls}`} aria-label={`查看第 ${i + 1} 张照片`} onClick={() => setViewerIdx(i)}>
+                  <PhotoThumb photoKey={key} alt={`${title} ${i + 1}`} natural={size === 'full'} />
+                </button>
+                <span className={s.countBadge}>
+                  {i + 1} / {photos.length}
+                </span>
+              </div>
+            ))}
+            <button type="button" className={s.addSlide} disabled={busy} onClick={onAdd}>
+              <Icon name="Camera" size="md" />
+              <span>{busy ? '处理中…' : '加照片'}</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {adjusting && onLayoutChange && (
+        <div className={s.layoutPanel} role="region" aria-label="照片位置与大小设置">
+          <div className={s.layoutRow}>
+            <span className={s.layoutLabel}>位置</span>
+            <div className={s.segGroup}>
+              {posOpts.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  aria-pressed={pos === o.value}
+                  className={`${s.segBtn} ${pos === o.value ? s.segBtnOn : ''}`}
+                  onClick={() => commitLayout({ pos: o.value })}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className={s.layoutRow}>
+            <span className={s.layoutLabel}>比例</span>
+            <div className={s.segGroup}>
+              {SIZE_OPTS.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  aria-pressed={size === o.value}
+                  className={`${s.segBtn} ${size === o.value ? s.segBtnOn : ''}`}
+                  onClick={() => commitLayout({ size: o.value })}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className={s.layoutRow}>
+            <span className={s.layoutLabel}>大小</span>
+            <div className={s.sliderWrap}>
+              <input
+                type="range"
+                min={50}
+                max={100}
+                step={5}
+                value={scale}
+                aria-label="照片显示大小"
+                className={s.slider}
+                onChange={(e) => setDraftScale(Number(e.target.value))}
+                onPointerUp={(e) => commitLayout({ scale: Number((e.target as HTMLInputElement).value) })}
+                onTouchEnd={(e) => commitLayout({ scale: Number((e.target as HTMLInputElement).value) })}
+                onKeyUp={(e) => commitLayout({ scale: Number((e.target as HTMLInputElement).value) })}
+              />
+              <span className={s.sliderVal}>{scale}%</span>
+              <button type="button" className={s.doneBtn} onClick={() => setAdjusting(false)}>
+                完成
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

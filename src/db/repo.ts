@@ -94,6 +94,7 @@ export async function saveImport(
     const oldIdByKey = new Map<string, string>();
     const oldBudgetByKey = new Map<string, number>();
     const oldPhotosByKey = new Map<string, string[]>();
+    const oldPhotoLayoutByKey = new Map<string, Item['photoLayout']>();
     const oldDayIdByIndex = new Map<number, string>();
     if (existing) {
       const oldDays = await db.days.where('tripId').equals(tripId).toArray();
@@ -104,6 +105,7 @@ export async function saveImport(
         oldIdByKey.set(it.key, it.id);
         if (it.budget !== undefined) oldBudgetByKey.set(it.key, it.budget);
         if (it.photos?.length) oldPhotosByKey.set(it.key, it.photos);
+        if (it.photoLayout) oldPhotoLayoutByKey.set(it.key, it.photoLayout);
       }
       await db.items.bulkDelete(oldItems.map((i) => i.id));
     }
@@ -127,10 +129,12 @@ export async function saveImport(
         // 2026-10-22：导入的行程没写这一项的预算时，沿用本机原来的（例如之前用 AI 补的分项预算），不会因重新导入而丢
         const keptBudget = it.budget ?? oldBudgetByKey.get(it.key) ?? oldBudgetByKey.get(renamedFrom.get(it.key) ?? '');
         const keptPhotos = oldPhotosByKey.get(it.key) ?? oldPhotosByKey.get(renamedFrom.get(it.key) ?? '');
+        const keptLayout = oldPhotoLayoutByKey.get(it.key) ?? oldPhotoLayoutByKey.get(renamedFrom.get(it.key) ?? '');
         items.push({
           ...it,
           ...(keptBudget !== undefined ? { budget: keptBudget } : {}),
           ...(keptPhotos?.length ? { photos: keptPhotos } : {}),
+          ...(keptPhotos?.length && keptLayout ? { photoLayout: keptLayout } : {}),
           id: idFor(it.key),
           tripId,
           dayId,
@@ -876,7 +880,7 @@ export type ItemPatch = Partial<
   Pick<
     Item,
     | 'type' | 'title' | 'start' | 'end' | 'endDayOffset' | 'timeNote' | 'place' | 'toPlace' | 'bookingRef' | 'bookingStatus'
-    | 'note' | 'alt' | 'fixed' | 'flight' | 'lodging' | 'transit' | 'meal' | 'mustDo' | 'navUrl' | 'meta' | 'budget' | 'photos'
+    | 'note' | 'alt' | 'fixed' | 'flight' | 'lodging' | 'transit' | 'meal' | 'mustDo' | 'navUrl' | 'meta' | 'budget' | 'photos' | 'photoLayout'
   >
 > & { dayId?: string };
 
@@ -914,6 +918,19 @@ function cleanItem(it: Item): Item {
   if (x.photos) {
     x.photos = [...new Set(x.photos.map((s) => s.trim()).filter(Boolean))];
     if (!x.photos.length) delete x.photos;
+  }
+  if (!x.photos?.length) {
+    delete x.photoLayout;
+  } else if (x.photoLayout) {
+    const l: NonNullable<Item['photoLayout']> = {};
+    if (x.photoLayout.pos && x.photoLayout.pos !== 'top') l.pos = x.photoLayout.pos;
+    if (x.photoLayout.size && x.photoLayout.size !== 'md') l.size = x.photoLayout.size;
+    if (typeof x.photoLayout.scale === 'number' && Number.isFinite(x.photoLayout.scale)) {
+      const clamped = Math.max(50, Math.min(100, Math.round(x.photoLayout.scale)));
+      if (clamped !== 100) l.scale = clamped;
+    }
+    if (Object.keys(l).length) x.photoLayout = l;
+    else delete x.photoLayout;
   }
   if (!x.end) delete x.endDayOffset;
   if (x.start) delete x.timeNote;

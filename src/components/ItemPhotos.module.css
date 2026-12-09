@@ -1,27 +1,42 @@
-/* 行程详情页的多图相册与全屏查看器。全部颜色、圆角、阴影均取自 tokens.css */
+/* 行程详情页的多图相册、排版调整条与全屏查看器。全部颜色、圆角、阴影均取自 tokens.css */
 .gallery {
   margin-top: var(--space-1);
   margin-bottom: var(--space-3);
 }
+.gallerySpaced {
+  margin-top: var(--space-4);
+}
 
-/* 单张照片：手帐相纸边框 + 轻柔投影，不占满整屏高 */
+/* 单张照片：手帐相纸边框 + 轻柔投影，支持自由调整宽度与比例 */
 .singleWrap {
   position: relative;
+  margin-inline: auto;
   padding: var(--space-1);
   border-radius: var(--radius-md);
   background: var(--color-snap-paper);
   border: var(--border-w) solid var(--color-border);
   box-shadow: var(--shadow-photo);
+  transition: width var(--duration) var(--ease);
 }
 
 .singleBtn {
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 10;
-  max-height: 224px;
   border-radius: calc(var(--radius-md) - var(--space-1));
   overflow: hidden;
   background: var(--color-surface-muted);
+}
+.singleSm {
+  aspect-ratio: 16 / 9;
+  max-height: 168px;
+}
+.singleMd {
+  aspect-ratio: 4 / 3;
+  max-height: 248px;
+}
+.singleFull {
+  aspect-ratio: auto;
+  max-height: none;
 }
 
 .img {
@@ -30,9 +45,16 @@
   object-fit: cover;
   display: block;
 }
+.imgFull {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
 
 .placeholder {
   width: 100%;
+  min-height: 120px;
   height: 100%;
   display: flex;
   align-items: center;
@@ -41,12 +63,20 @@
   background: var(--color-surface-muted);
 }
 
-.cornerAdd {
+/* 照片右下角轻巧悬浮操作：调整 + 加照片 */
+.cornerTools {
   position: absolute;
-  right: var(--space-3);
-  bottom: var(--space-3);
-  min-height: 34px;
-  padding: 0 var(--space-3);
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.cornerPill {
+  position: relative;
+  height: 30px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-full);
   display: inline-flex;
   align-items: center;
@@ -59,15 +89,33 @@
   box-shadow: var(--shadow-raised);
   backdrop-filter: blur(4px);
 }
-.cornerAdd::before {
+.cornerPill::before {
   content: '';
   position: absolute;
-  inset: -6px;
+  inset: -7px -4px;
+}
+.cornerPillOn {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-leather-hi);
+}
+.cornerIcon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
 }
 
 /* 多张照片：横滑相册，露出下一张边缘提示可滑动 */
+.stripHead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: var(--space-1);
+}
+
 .strip {
   display: flex;
+  align-items: flex-start;
   gap: var(--space-3);
   overflow-x: auto;
   scrollbar-width: none;
@@ -95,10 +143,18 @@
 .slideBtn {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
   border-radius: calc(var(--radius-md) - var(--space-1));
   overflow: hidden;
   background: var(--color-surface-muted);
+}
+.slideSm {
+  aspect-ratio: 16 / 9;
+}
+.slideMd {
+  aspect-ratio: 4 / 3;
+}
+.slideFull {
+  aspect-ratio: auto;
 }
 
 .countBadge {
@@ -117,7 +173,9 @@
 }
 
 .addSlide {
-  flex: 0 0 108px;
+  flex: 0 0 104px;
+  min-height: 132px;
+  align-self: stretch;
   scroll-snap-align: start;
   border-radius: var(--radius-md);
   border: var(--border-w) dashed var(--color-border);
@@ -136,6 +194,93 @@
 .addSlide:hover {
   border-color: var(--color-accent);
   background: var(--color-surface);
+}
+
+/* 内联图片排版调整条（位置 / 比例 / 大小） */
+.layoutPanel {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  background-image: var(--tex-paper), var(--grad-paper);
+  border: var(--border-w) solid var(--color-border);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.layoutRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.layoutLabel {
+  flex: 0 0 36px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+
+.segGroup {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.segBtn {
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-2);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  padding: 0 var(--space-1);
+  transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+.segBtnOn {
+  background-color: var(--color-leather);
+  background-image: var(--tex-leather), var(--grad-btn-primary);
+  border-color: var(--color-leather-edge);
+  color: var(--color-on-leather-hi);
+}
+
+.sliderWrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.slider {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--color-primary);
+  height: 28px;
+}
+
+.sliderVal {
+  flex: 0 0 38px;
+  text-align: right;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-2);
+}
+
+.doneBtn {
+  height: 30px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--grad-btn-cream);
+  color: var(--color-primary);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  flex-shrink: 0;
 }
 
 /* 全屏查看器 */
@@ -291,14 +436,11 @@
 }
 
 @media (min-width: 768px) {
-  .singleBtn {
-    max-height: 268px;
+  .singleMd {
+    max-height: 280px;
   }
   .strip {
     margin: 0;
     padding-inline: 0;
-  }
-  .slide {
-    flex: 0 0 240px;
   }
 }

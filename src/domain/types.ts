@@ -102,6 +102,17 @@ export interface Item {
   budget?: number;
   /** 2026-12-09：行程项参考/实拍照片，存本机 blobs 的键（cloud:<sha256>），随版本和同伴建议同步 */
   photos?: string[];
+  /** 2026-12-09：详情页照片的摆放位置与尺寸（默认顶部、适中、100% 宽） */
+  photoLayout?: ItemPhotoLayout;
+}
+
+export type ItemPhotoPos = 'top' | 'afterMustDo' | 'bottom';
+export type ItemPhotoSize = 'sm' | 'md' | 'full';
+export interface ItemPhotoLayout {
+  pos?: ItemPhotoPos;
+  size?: ItemPhotoSize;
+  /** 显示宽度百分比 50–100，默认 100 */
+  scale?: number;
 }
 
 export interface FlightInfo {

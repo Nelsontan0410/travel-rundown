@@ -4,11 +4,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import p from './Page.module.css';
 import { TripThemeScope } from '../components/TripTheme';
 import { Screen, BackHeader, Menu } from '../components/Layout';
-import { Button, Caption, NoteBox, SectionTitle, StatusChip } from '../components/Basics';
+import { Button, NoteBox, SectionTitle, StatusChip } from '../components/Basics';
 import { BookingCard, KeyValueCard, LocationCard } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { db } from '../db/schema';
-import { appendItemPhotos, removeItemPhoto, setItemChecked, setItemStatus } from '../db/repo';
+import { appendItemPhotos, removeItemPhoto, setItemChecked, setItemStatus, updateItem } from '../db/repo';
 import { statusOf, useSettings, useTripData } from '../hooks/data';
 import { navLink } from '../links/maps';
 import MustDoList from '../components/MustDoList';
@@ -41,7 +41,7 @@ import { addressCard } from '../domain/address';
 import { translateUrl } from '../links/linkLabel';
 import { AddDocSheet } from './AddDoc';
 import SourceSheet from '../components/SourceSheet';
-import type { Item, Place } from '../domain/types';
+import type { Item, ItemPhotoLayout, Place } from '../domain/types';
 
 function placeLines(pl: Place, city?: string): string[] {
   const lines: string[] = [];
@@ -170,6 +170,23 @@ export default function ItemPage() {
   const checked = td.checked.get(item.key) ?? [];
   const toggleCheck = (t: string) =>
     void setItemChecked(td.trip.id, item.key, checked.includes(t) ? checked.filter((x) => x !== t) : [...checked, t]);
+  const openTranslate = () => openExternal(translateUrl(td.trip.translate.to));
+  const photoPos = item.photoLayout?.pos ?? 'top';
+  const hasMustDo = !!item.mustDo?.length;
+  const handleLayoutChange = (next: ItemPhotoLayout) => void updateItem(item.id, { photoLayout: next });
+  const renderPhotoGallery = (spaced = false) => (
+    <ItemPhotoGallery
+      photos={photos}
+      title={item.title}
+      busy={photoBusy}
+      layout={item.photoLayout}
+      hasMustDo={hasMustDo}
+      spaced={spaced}
+      onAdd={pickPhotos}
+      onRemove={handleRemovePhoto}
+      onLayoutChange={handleLayoutChange}
+    />
+  );
 
   return (
     <>
@@ -183,14 +200,34 @@ export default function ItemPage() {
             <Button icon="CheckCircle2" onClick={() => void finish('done')}>
               标记完成
             </Button>
-            <Button variant="outline" style={{ flex: '0 0 var(--w-skip)' }} onClick={() => void finish('skipped')}>
+            <Button variant="outline" style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }} onClick={() => void finish('skipped')}>
               跳过
+            </Button>
+            <Button
+              variant="outline"
+              icon="Languages"
+              style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }}
+              aria-label="打开翻译"
+              onClick={openTranslate}
+            >
+              翻译
             </Button>
           </>
         ) : (
-          <Button variant="outline" onClick={() => set('todo')}>
-            改为待完成
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => set('todo')}>
+              改为待完成
+            </Button>
+            <Button
+              variant="outline"
+              icon="Languages"
+              style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }}
+              aria-label="打开翻译"
+              onClick={openTranslate}
+            >
+              翻译
+            </Button>
+          </>
         )
       }
     >
@@ -243,13 +280,7 @@ export default function ItemPage() {
         <StatusChip variant={chip.variant}>{chip.label}</StatusChip>
       </div>
 
-      <ItemPhotoGallery
-        photos={photos}
-        title={item.title}
-        busy={photoBusy}
-        onAdd={pickPhotos}
-        onRemove={handleRemovePhoto}
-      />
+      {photoPos === 'top' && renderPhotoGallery(false)}
       <input
         ref={photoInputRef}
         type="file"
@@ -268,31 +299,20 @@ export default function ItemPage() {
         </div>
       )}
 
-      <div className={p.btnRow}>
-        {navUrl && (
-          <Button icon="Navigation" onClick={openRoute}>
-            看路线
-          </Button>
-        )}
-        {addr ? (
-          <Button variant="outline" icon="MapPin" onClick={() => setAddrOpen(true)}>
-            给司机看
-          </Button>
-        ) : (
-          <Button variant="outline" icon="Languages" onClick={() => openExternal(translateUrl(td.trip.translate.to))}>
-            打开翻译
-          </Button>
-        )}
-      </div>
-      <div className={p.btnNote}>
-        {addr ? (
-          <Button variant="link" chevron={false} icon="Languages" onClick={() => openExternal(translateUrl(td.trip.translate.to))}>
-            打开翻译
-          </Button>
-        ) : (
-          <Caption align="right">复制文字后，在翻译工具中粘贴</Caption>
-        )}
-      </div>
+      {(navUrl || addr) && (
+        <div className={p.btnRow}>
+          {navUrl && (
+            <Button icon="Navigation" onClick={openRoute}>
+              看路线
+            </Button>
+          )}
+          {addr && (
+            <Button variant="outline" icon="MapPin" onClick={() => setAddrOpen(true)}>
+              给司机看
+            </Button>
+          )}
+        </div>
+      )}
       {addr && (
         <AddressCardSheet
           open={addrOpen}
@@ -322,12 +342,14 @@ export default function ItemPage() {
         </>
       )}
 
-      {!!item.mustDo?.length && (
+      {hasMustDo && (
         <>
           <SectionTitle>{mustDoTitle(item)}</SectionTitle>
-          <MustDoList title={item.type === 'meal' ? '推荐必吃' : '必逛 / 必体验'} items={item.mustDo} checked={checked} onToggle={toggleCheck} />
+          <MustDoList title={item.type === 'meal' ? '推荐必吃' : '必逛 / 必体验'} items={item.mustDo!} checked={checked} onToggle={toggleCheck} />
         </>
       )}
+
+      {photoPos === 'afterMustDo' && renderPhotoGallery(true)}
 
       {hasBooking && (
         <>
@@ -404,6 +426,8 @@ export default function ItemPage() {
           <KeyValueCard rows={metaRows} />
         </>
       )}
+
+      {photoPos === 'bottom' && renderPhotoGallery(true)}
 
       <Menu
         open={menu}

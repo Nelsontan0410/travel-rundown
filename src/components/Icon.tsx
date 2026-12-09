@@ -53,6 +53,7 @@ import {
   ShoppingBag,
   ListChecks,
   Lightbulb,
+  SlidersHorizontal,
   Star,
   type LucideIcon,
 } from 'lucide-react';
@@ -110,6 +111,7 @@ export const ICONS = {
   ShoppingBag,
   ListChecks,
   Lightbulb,
+  SlidersHorizontal,
   Star,
 } satisfies Record<string, LucideIcon>;
 
