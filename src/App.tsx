@@ -1,39 +1,43 @@
 import MobileNavigation from './components/MobileNavigation';
 import { Navigate, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router-dom';
 import { setLastTrip } from './db/repo';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Toast } from './components/Layout';
 import { useCurrentTripTheme, useTrips } from './hooks/data';
 import { AppThemeBase } from './components/TripTheme';
 import TripsPage from './features/TripsPage';
 import ItineraryPage from './features/ItineraryPage';
 import ItemPage from './features/ItemPage';
-import DocsPage from './features/DocsPage';
-import TripSettingsPage from './features/TripSettingsPage';
-import DocPage from './features/DocPage';
-import TemplatePage from './features/TemplatePage';
-import PastePage from './features/PastePage';
-import PreviewPage from './features/PreviewPage';
-import LedgerPage from './features/LedgerPage';
-import OutfitsPage from './features/OutfitsPage';
-import FoodGalleryPage from './features/food/GalleryPage';
-import FoodDatabasePage from './features/food/DatabasePage';
-import FoodImportPage from './features/food/FoodImportPage';
-import FoodFormPage from './features/food/FoodFormPage';
 import TodayPage from './features/TodayPage';
-import ItemEditPage from './features/ItemEditPage';
-import UpdatePage from './features/UpdatePage';
-import NotificationsPage from './features/NotificationsPage';
-import { MySuggestPage, ReviewSuggestionPage, SuggestionsPage } from './features/SuggestPages';
 import AccountGate from './features/AccountGate';
 import { AccountSheet } from './features/AccountSheet';
 import { useUI } from './store/ui';
-import StoryPage from './features/StoryPage';
-import GuidePage from './features/guide/GuidePage';
-import CreditsPage from './features/CreditsPage';
 import RestoreConfirm from './components/RestoreConfirm';
 import UpdateBanner from './components/UpdateBanner';
 import PageBoundary from './components/PageBoundary';
+
+// 2026-12-09：不常用的页面按需加载，缩小首屏主包。PWA 会把拆出来的文件一起预缓存，离线照常打开。
+const DocsPage = lazy(() => import('./features/DocsPage'));
+const TripSettingsPage = lazy(() => import('./features/TripSettingsPage'));
+const DocPage = lazy(() => import('./features/DocPage'));
+const TemplatePage = lazy(() => import('./features/TemplatePage'));
+const PastePage = lazy(() => import('./features/PastePage'));
+const PreviewPage = lazy(() => import('./features/PreviewPage'));
+const LedgerPage = lazy(() => import('./features/LedgerPage'));
+const OutfitsPage = lazy(() => import('./features/OutfitsPage'));
+const FoodGalleryPage = lazy(() => import('./features/food/GalleryPage'));
+const FoodDatabasePage = lazy(() => import('./features/food/DatabasePage'));
+const FoodImportPage = lazy(() => import('./features/food/FoodImportPage'));
+const FoodFormPage = lazy(() => import('./features/food/FoodFormPage'));
+const ItemEditPage = lazy(() => import('./features/ItemEditPage'));
+const UpdatePage = lazy(() => import('./features/UpdatePage'));
+const NotificationsPage = lazy(() => import('./features/NotificationsPage'));
+const MySuggestPage = lazy(() => import('./features/SuggestPages').then((m) => ({ default: m.MySuggestPage })));
+const ReviewSuggestionPage = lazy(() => import('./features/SuggestPages').then((m) => ({ default: m.ReviewSuggestionPage })));
+const SuggestionsPage = lazy(() => import('./features/SuggestPages').then((m) => ({ default: m.SuggestionsPage })));
+const StoryPage = lazy(() => import('./features/StoryPage'));
+const GuidePage = lazy(() => import('./features/guide/GuidePage'));
+const CreditsPage = lazy(() => import('./features/CreditsPage'));
 
 function Home() {
   const trips = useTrips();
@@ -119,6 +123,7 @@ export default function App() {
       <UpdateBanner />
       <RestoreConfirm />
       <PageBoundary>
+      <Suspense fallback={null}>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/trips" element={<TripsPage />} />
@@ -155,6 +160,7 @@ export default function App() {
         <Route path="/import/preview" element={<PreviewPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
       <MobileNavigation />
       </PageBoundary>
       </AccountGate>
