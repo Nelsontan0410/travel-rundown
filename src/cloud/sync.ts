@@ -55,17 +55,19 @@ export const cloudBlobKey = (hash: string) => `cloud:${hash}`;
 async function loadLocal(tripId: string) {
   const trip = await db.trips.get(tripId);
   if (!trip) throw new Error('旅程不存在');
-  const [days, items, docs, guide, highlights, food] = await Promise.all([
+  const [days, items, docs, guide, highlights, food, photoThemes, photoSpots] = await Promise.all([
     db.days.where('tripId').equals(tripId).toArray(),
     db.items.where('tripId').equals(tripId).toArray(),
     db.docs.where('tripId').equals(tripId).toArray(),
     db.guides.get(tripId),
     db.highlights.where('tripId').equals(tripId).toArray(),
     db.foodEntries.where('tripId').equals(tripId).toArray(),
+    db.photoThemes.where('tripId').equals(tripId).toArray(),
+    db.photoSpots.where('tripId').equals(tripId).toArray(),
   ]);
   days.sort((a, b) => a.index - b.index);
   // 2026-11-15：「仅本机」的私人资料不进发布版本，也不进同伴建议
-  return { trip, days, items, docs: docs.filter((d) => !d.localOnly), guide, highlights, food };
+  return { trip, days, items, docs: docs.filter((d) => !d.localOnly), guide, highlights, food, photoThemes, photoSpots };
 }
 
 /**
@@ -73,15 +75,28 @@ async function loadLocal(tripId: string) {
  * 2026-10-23：美食册也在里面。files = 本机文件键 → 内容哈希（mode = fast 时是代替用的标记，不能拿来上传）
  */
 export async function currentSnapshot(tripId: string, mode: HashMode = 'real'): Promise<{ snapshot: TripSnapshot; files: Map<string, string> }> {
-  const { trip, days, items, docs, guide, highlights, food } = await loadLocal(tripId);
+  const { trip, days, items, docs, guide, highlights, food, photoThemes, photoSpots } = await loadLocal(tripId);
   const foodKeys = food.flatMap((f) => (f.photoKey ? [f.photoKey, thumbKeyOf(f.photoKey)] : []));
-  const itemKeys = items.flatMap((i) => i.photos ?? []);
+  const itemKeys = items.flatMap((i) => [...(i.photos ?? []), ...(i.links?.map((l) => l.photoKey).filter((k): k is string => !!k) ?? [])]);
+  const spotKeys = [
+    ...photoThemes.flatMap((t) => (t.coverKey ? [t.coverKey] : [])),
+    ...photoSpots.flatMap((s) => [s.refPhotoKey, s.shotPhotoKey].filter((k): k is string => !!k)),
+  ];
   const photoKeys = [...highlights.flatMap((h) => (h.photoKey ? [h.photoKey] : [])), ...Object.values(guide?.days ?? {}).flatMap((d) => (d.photoKey ? [d.photoKey] : [])), ...foodKeys];
-  const keys = [...docs.filter((d) => !isLinkDoc(d)).map((d) => d.blobKey), ...(trip.coverBlobKey ? [trip.coverBlobKey] : []), ...photoKeys, ...itemKeys];
+  const keys = [...docs.filter((d) => !isLinkDoc(d)).map((d) => d.blobKey), ...(trip.coverBlobKey ? [trip.coverBlobKey] : []), ...photoKeys, ...itemKeys, ...spotKeys];
   const files = await hashesFor(keys, mode);
   const photoMime = new Map<string, string>();
   for (const r of photoKeys.length ? await db.blobs.bulkGet(photoKeys) : []) if (r) photoMime.set(r.key, r.blob.type);
-  const snapshot = buildSnapshot(trip, days, items, docs, (k) => files.get(k), { guide, highlights, mimeOf: (k) => photoMime.get(k) }, food);
+  const snapshot = buildSnapshot(
+    trip,
+    days,
+    items,
+    docs,
+    (k) => files.get(k),
+    { guide, highlights, mimeOf: (k) => photoMime.get(k) },
+    food,
+    { themes: photoThemes, spots: photoSpots },
+  );
   if (trip.coverBlobKey) {
     const b = await db.blobs.get(trip.coverBlobKey);
     if (b) snapshot.trip.coverMime = b.blob.type;
@@ -119,6 +134,7 @@ export function summarize(diff: SnapshotDiff): PublishSummary {
     ...diff.days.map((d) => `Day ${d.index} · ${d.fields.join('、')}`),
     ...diff.guide.map((g) => `旅行亮点 · ${g}`),
     ...diff.food,
+    ...(diff.photos ?? []),
   ];
   return {
     added: n('added'),
@@ -226,6 +242,16 @@ export async function applyUpdate(
     for (const k of it.photos ?? []) {
       if (k.startsWith('cloud:')) want(k, k.slice(6), 'image/jpeg');
     }
+    for (const l of it.links ?? []) {
+      if (l.photoKey?.startsWith('cloud:')) want(l.photoKey, l.photoKey.slice(6), 'image/jpeg');
+    }
+  }
+  for (const pt of inc.photoThemes ?? []) {
+    if (pt.coverKey?.startsWith('cloud:')) want(pt.coverKey, pt.coverKey.slice(6), 'image/jpeg');
+  }
+  for (const ps of inc.photoSpots ?? []) {
+    if (ps.refPhotoKey?.startsWith('cloud:')) want(ps.refPhotoKey, ps.refPhotoKey.slice(6), 'image/jpeg');
+    if (ps.shotPhotoKey?.startsWith('cloud:')) want(ps.shotPhotoKey, ps.shotPhotoKey.slice(6), 'image/jpeg');
   }
   const keys = [...wanted.keys()];
   const have = new Set((keys.length ? await db.blobs.where('key').anyOf(keys).primaryKeys() : []) as string[]);
@@ -239,7 +265,7 @@ export async function applyUpdate(
     meta.onProgress?.(fetched.length, need.length);
   }
 
-  await db.transaction('rw', [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.expenses, db.cloudBases, db.guides, db.highlights, db.foodEntries], async () => {
+  await db.transaction('rw', [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.expenses, db.cloudBases, db.guides, db.highlights, db.foodEntries, db.photoThemes, db.photoSpots], async () => {
     const ts = now();
     const existing = await db.trips.get(tripId);
     const base = await db.cloudBases.get(tripId);
@@ -269,6 +295,7 @@ export async function applyUpdate(
       departTime: t.departTime,
       // 主用户设了航班时间就跟主用户；没设的话保留自己手机上的
       flightCountdown: t.flightCountdown ?? existing?.flightCountdown,
+      photoCategories: t.photoCategories ?? existing?.photoCategories,
       translate: t.translate ?? existing?.translate ?? DEFAULT_TRANSLATE,
       coverBlobKey: t.coverHash ? cloudBlobKey(t.coverHash) : existing?.coverBlobKey?.startsWith('cloud:') ? undefined : existing?.coverBlobKey,
       cloud: { role: 'member', version: v.version, ownerName: meta.ownerName ?? existing?.cloud?.ownerName, syncedAt: ts },
@@ -285,6 +312,7 @@ export async function applyUpdate(
     }
     if (!trip.coverBlobKey) delete trip.coverBlobKey;
     if (!trip.flightCountdown) delete trip.flightCountdown;
+    if (!trip.photoCategories?.length) delete trip.photoCategories;
 
     for (const f of fetched) await db.blobs.put(f);
 
@@ -410,6 +438,34 @@ export async function applyUpdate(
       for (const f of oldF) if (f.photoKey && keep.get(f.id) !== f.photoKey) await dropOwn(f.photoKey);
       await db.foodEntries.bulkDelete(oldF.map((f) => f.id));
       await db.foodEntries.bulkPut(next);
+    }
+
+    // 拍照机位专区：同步主用户主题和机位，保留本机已拍打卡与成品照
+    if (inc.photoThemes || inc.photoSpots) {
+      const oldThemes = await db.photoThemes.where('tripId').equals(tripId).toArray();
+      const oldSpots = await db.photoSpots.where('tripId').equals(tripId).toArray();
+      const oldSpotById = new Map(oldSpots.map((s) => [s.id, s]));
+      const incThemes = (inc.photoThemes ?? []).map((pt) => ({ ...pt, tripId }));
+      const incSpots = (inc.photoSpots ?? []).map((ps) => {
+        const prev = oldSpotById.get(ps.id);
+        return {
+          ...ps,
+          tripId,
+          // 保留本机自己的打卡状态与成品照（除非主用户也填了）
+          shot: ps.shot || prev?.shot || false,
+          shotPhotoKey: ps.shotPhotoKey ?? prev?.shotPhotoKey,
+        };
+      });
+      const incThemeIds = new Set(incThemes.map((pt) => pt.id));
+      const incSpotIds = new Set(incSpots.map((ps) => ps.id));
+      const baseThemeIds = new Set((bs?.photoThemes ?? []).map((pt) => pt.id));
+      const baseSpotIds = new Set((bs?.photoSpots ?? []).map((ps) => ps.id));
+      const keptThemes = oldThemes.filter((pt) => !incThemeIds.has(pt.id) && !baseThemeIds.has(pt.id));
+      const keptSpots = oldSpots.filter((ps) => !incSpotIds.has(ps.id) && !baseSpotIds.has(ps.id));
+      await db.photoThemes.bulkDelete(oldThemes.map((pt) => pt.id));
+      await db.photoSpots.bulkDelete(oldSpots.map((ps) => ps.id));
+      if (incThemes.length || keptThemes.length) await db.photoThemes.bulkPut([...incThemes, ...keptThemes]);
+      if (incSpots.length || keptSpots.length) await db.photoSpots.bulkPut([...incSpots, ...keptSpots]);
     }
 
     // 原文写回（含自己保留的修改），每项的原文行号跟着更新

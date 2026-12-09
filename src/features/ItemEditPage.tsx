@@ -9,13 +9,15 @@ import { Screen, BackHeader, Dialog } from '../components/Layout';
 import { Button, FilterChips, SectionTitle } from '../components/Basics';
 import { Field, SwitchRow, TextInput } from '../components/Form';
 import { ItemPhotoEditor } from '../components/ItemPhotos';
+import { ItemLinksEditor } from '../components/ItemLinks';
 import { db } from '../db/schema';
 import { addItem, deleteItem, moveItem, updateItem, type ItemPatch } from '../db/repo';
 import { useTripData } from '../hooks/data';
+import { usePhotoZone } from '../hooks/photoSpots';
 import { fmtMonthDay, parseMoney, SEP } from '../domain/format';
 import { MEAL_LABEL, TYPE_LABEL } from '../domain/rules';
 import { toast } from '../store/ui';
-import type { BookingStatus, Item, ItemType, MealKind } from '../domain/types';
+import type { BookingStatus, Item, ItemLink, ItemType, MealKind } from '../domain/types';
 
 const TYPES = (Object.keys(TYPE_LABEL) as ItemType[]).map((value) => ({ value, label: TYPE_LABEL[value] }));
 const MEALS = (Object.keys(MEAL_LABEL) as MealKind[]).map((value) => ({ value, label: MEAL_LABEL[value] }));
@@ -59,6 +61,8 @@ interface Form {
   navUrl: string;
   meta: [string, string][];
   photos: string[];
+  links: ItemLink[];
+  photoThemeId: string;
 }
 
 function toForm(it: Partial<Item>, dayId: string): Form {
@@ -96,6 +100,8 @@ function toForm(it: Partial<Item>, dayId: string): Form {
     navUrl: it.navUrl ?? '',
     meta: Object.entries(it.meta ?? {}),
     photos: [...(it.photos ?? [])],
+    links: (it.links ?? []).map((l) => ({ ...l })),
+    photoThemeId: it.photoThemeId ?? '',
   };
 }
 
@@ -125,6 +131,8 @@ function toPatch(f: Form): ItemPatch & { type: ItemType; title: string } {
     navUrl: u(f.navUrl),
     meta: Object.fromEntries(f.meta.filter(([k, v]) => k.trim() && v.trim()).map(([k, v]) => [k.trim(), v.trim()])),
     photos: f.photos,
+    links: f.links,
+    photoThemeId: u(f.photoThemeId),
   };
 }
 
@@ -135,6 +143,7 @@ export default function ItemEditPage() {
   const item = useLiveQuery(async () => (itemId ? (await db.items.get(itemId)) ?? null : undefined), [itemId]);
   const tripId = item?.tripId ?? newTripId;
   const td = useTripData(tripId);
+  const photoZone = usePhotoZone(tripId);
   const [f, setF] = useState<Form | null>(null);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
@@ -277,6 +286,19 @@ export default function ItemEditPage() {
           )}
           <Field label="参考照片" hint="支持多张照片，发布更新或提交修改时会同步给同伴">
             <ItemPhotoEditor photos={f.photos} onChange={(photos) => set('photos', photos)} />
+          </Field>
+          <Field label="参考链接（小红书 / 攻略等）" hint="附封面图和标题，详情页以卡片画廊展示，点击直接跳转">
+            <ItemLinksEditor links={f.links} onChange={(links) => set('links', links)} />
+          </Field>
+          <Field label="关联拍照机位主题（可选）" hint="关联后，行程详情页可一键直达该主题的机位清单并一键返回">
+            <select className={p.select} value={f.photoThemeId} onChange={(e) => set('photoThemeId', e.target.value)}>
+              <option value="">不关联特定主题（详情页仍可进入机位专区）</option>
+              {(photoZone?.themes ?? []).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
           </Field>
 
           <SectionTitle>预订</SectionTitle>

@@ -1,0 +1,610 @@
+/* 拍照打卡机位专区（主题总览 + 机位详情 + 成品对比 + AI 导入）——全部使用 tokens.css 变量 */
+
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-3);
+  flex-wrap: wrap;
+}
+
+.returnPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  border: var(--border-w) solid var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-card);
+  cursor: pointer;
+}
+
+.summaryBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  margin-bottom: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.summaryStats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summaryTitle {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  color: var(--color-text);
+  line-height: 1.25;
+}
+
+.summarySub {
+  font-size: var(--fs-small);
+  color: var(--color-text-2);
+}
+
+.summaryActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* 分类横滑栏 */
+.catRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
+  scrollbar-width: none;
+}
+.catRow::-webkit-scrollbar { display: none; }
+
+.catChip {
+  flex: 0 0 auto;
+  min-height: var(--h-filter);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-caption);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.catChipActive {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-leather);
+}
+
+.catManage {
+  border-style: dashed;
+  color: var(--color-accent-text);
+}
+
+/* 搜索与状态筛选 */
+.filterBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.searchWrap {
+  flex: 1 1 180px;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.searchIcon {
+  position: absolute;
+  left: var(--space-3);
+  color: var(--color-text-3);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--space-3) 0 36px;
+  border-radius: var(--radius-full);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--fs-small);
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-full);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.segBtn {
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-card);
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+
+.segBtnOn {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-card);
+}
+
+/* 主题卡片 / 机位卡片 2列→3列画廊 */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.card:active {
+  transform: scale(0.985);
+}
+
+.card:hover {
+  border-color: var(--color-accent);
+}
+
+.cardShot {
+  border-color: var(--color-success);
+}
+
+.cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--color-surface-muted);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coverImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.coverEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--color-text-3);
+  font-size: var(--fs-caption);
+}
+
+.pillTL {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: var(--border-w) solid var(--color-border);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-caption);
+  max-width: calc(100% - 56px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pillBR {
+  position: absolute;
+  bottom: var(--space-2);
+  right: var(--space-2);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  border: var(--border-w) solid var(--color-border);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-card);
+  font-variant-numeric: tabular-nums;
+}
+
+.pillBRDone {
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
+  color: var(--color-success-ink);
+}
+
+/* 机位卡片右上角一键打卡 */
+.shotBtn {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.shotBtnOn {
+  background: var(--color-success);
+  border-color: var(--color-success);
+  color: var(--color-on-photo);
+}
+
+.cardBody {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cardTitle {
+  font-size: var(--fs-card);
+  font-weight: var(--fw-card);
+  color: var(--color-text);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cardMeta {
+  font-size: var(--fs-caption);
+  color: var(--color-text-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.shotCompareBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-success-ink);
+  font-weight: var(--fw-card);
+}
+
+/* 进度条 */
+.progressTrack {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+  overflow: hidden;
+  margin-top: var(--space-2);
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--color-success);
+  transition: width 0.25s ease;
+}
+
+/* 空状态 */
+.emptyBox {
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-md);
+  border: var(--border-w) dashed var(--color-border);
+  background: var(--color-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+}
+
+.emptyTitle {
+  font-size: var(--fs-card);
+  font-weight: var(--fw-card);
+  color: var(--color-text);
+}
+
+.emptySub {
+  font-size: var(--fs-small);
+  color: var(--color-text-2);
+  max-width: 26em;
+}
+
+/* 机位详情 + 参考样片/我的成品对比 */
+.detailWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.compareTabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.compareTab {
+  min-height: 36px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-card);
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+
+.compareTabOn {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-card);
+}
+
+.photoStage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-muted);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.photoStageImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--color-viewer-bg);
+  display: block;
+}
+
+.sideBySide {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.sideCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sideLabel {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-card);
+  color: var(--color-text-2);
+  text-align: center;
+}
+
+.sideBox {
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-sm);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-muted);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sideImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.checkBar {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.checkBar > * {
+  flex: 1 1 130px;
+}
+
+.infoList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+
+.infoRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: var(--space-2);
+  border-bottom: var(--border-w) solid var(--color-hairline);
+}
+
+.infoRow:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.infoLabel {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-card);
+  color: var(--color-accent-text);
+}
+
+.infoValue {
+  font-size: var(--fs-small);
+  color: var(--color-text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.detailActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* 表单 / 分类管理 */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.twoCol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.photoPick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.photoPreview {
+  width: 84px;
+  height: 84px;
+  border-radius: var(--radius-sm);
+  border: var(--border-w) dashed var(--color-border);
+  background: var(--color-surface-subtle);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-3);
+  flex: 0 0 auto;
+}
+
+.photoPreviewImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.catManagerRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.catManagerRow > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.importList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.importItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.importItem input {
+  margin-top: 4px;
+  width: 18px;
+  height: 18px;
+}
+
+.importBody {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.importName {
+  font-size: var(--fs-card);
+  font-weight: var(--fw-card);
+  color: var(--color-text);
+}
+
+.importMeta {
+  font-size: var(--fs-caption);
+  color: var(--color-text-2);
+}

@@ -13,6 +13,7 @@ import { plannedTotal } from '../domain/rules';
 import { migrateItemV2 } from '../domain/migrate';
 import type { Guide, Highlight } from '../domain/guide';
 import type { FoodEntry } from '../domain/food';
+import type { PhotoSpot, PhotoTheme } from '../domain/photoSpots';
 import { isLinkDoc, LINK_MIME } from '../domain/bookings';
 import { tripToMd } from '../importer/serialize';
 import { photoBlobKey, sha256Hex, thumbKeyOf } from '../lib/photo';
@@ -83,6 +84,7 @@ export async function saveImport(
       theme: existing?.theme,
       departTime: existing?.departTime,
       flightCountdown: existing?.flightCountdown,
+      ...(existing?.photoCategories ? { photoCategories: existing.photoCategories } : {}),
       ...(existing?.cloud ? { cloud: existing.cloud } : {}),
       sourceMd,
       importedAt: ts,
@@ -95,6 +97,8 @@ export async function saveImport(
     const oldBudgetByKey = new Map<string, number>();
     const oldPhotosByKey = new Map<string, string[]>();
     const oldPhotoLayoutByKey = new Map<string, Item['photoLayout']>();
+    const oldLinksByKey = new Map<string, Item['links']>();
+    const oldPhotoThemeByKey = new Map<string, string>();
     const oldDayIdByIndex = new Map<number, string>();
     if (existing) {
       const oldDays = await db.days.where('tripId').equals(tripId).toArray();
@@ -106,6 +110,8 @@ export async function saveImport(
         if (it.budget !== undefined) oldBudgetByKey.set(it.key, it.budget);
         if (it.photos?.length) oldPhotosByKey.set(it.key, it.photos);
         if (it.photoLayout) oldPhotoLayoutByKey.set(it.key, it.photoLayout);
+        if (it.links?.length) oldLinksByKey.set(it.key, it.links);
+        if (it.photoThemeId) oldPhotoThemeByKey.set(it.key, it.photoThemeId);
       }
       await db.items.bulkDelete(oldItems.map((i) => i.id));
     }
@@ -130,11 +136,15 @@ export async function saveImport(
         const keptBudget = it.budget ?? oldBudgetByKey.get(it.key) ?? oldBudgetByKey.get(renamedFrom.get(it.key) ?? '');
         const keptPhotos = oldPhotosByKey.get(it.key) ?? oldPhotosByKey.get(renamedFrom.get(it.key) ?? '');
         const keptLayout = oldPhotoLayoutByKey.get(it.key) ?? oldPhotoLayoutByKey.get(renamedFrom.get(it.key) ?? '');
+        const keptLinks = oldLinksByKey.get(it.key) ?? oldLinksByKey.get(renamedFrom.get(it.key) ?? '');
+        const keptTheme = oldPhotoThemeByKey.get(it.key) ?? oldPhotoThemeByKey.get(renamedFrom.get(it.key) ?? '');
         items.push({
           ...it,
           ...(keptBudget !== undefined ? { budget: keptBudget } : {}),
           ...(keptPhotos?.length ? { photos: keptPhotos } : {}),
           ...(keptPhotos?.length && keptLayout ? { photoLayout: keptLayout } : {}),
+          ...(keptLinks?.length ? { links: keptLinks } : {}),
+          ...(keptTheme ? { photoThemeId: keptTheme } : {}),
           id: idFor(it.key),
           tripId,
           dayId,
@@ -505,12 +515,18 @@ async function blobKeysUsedByOthers(tripId: string): Promise<Set<string>> {
   for (const h of await db.highlights.toArray()) if (h.tripId !== tripId) add(h.photoKey);
   for (const g of await db.guides.toArray()) if (g.tripId !== tripId) for (const d of Object.values(g.days ?? {})) add(d.photoKey);
   for (const f of await db.foodEntries.toArray()) if (f.tripId !== tripId) add(f.photoKey);
-  for (const it of await db.items.toArray()) if (it.tripId !== tripId) for (const k of it.photos ?? []) add(k);
+  for (const pt of await db.photoThemes.toArray()) if (pt.tripId !== tripId) add(pt.coverKey);
+  for (const ps of await db.photoSpots.toArray()) if (ps.tripId !== tripId) { add(ps.refPhotoKey); add(ps.shotPhotoKey); }
+  for (const it of await db.items.toArray()) {
+    if (it.tripId === tripId) continue;
+    for (const k of it.photos ?? []) add(k);
+    for (const l of it.links ?? []) add(l.photoKey);
+  }
   return used;
 }
 
 export async function deleteTrip(tripId: string): Promise<void> {
-  await db.transaction('rw', [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.settings, db.expenses, db.outfits, db.packItems, db.packChecks, db.cloudBases, db.guides, db.highlights, db.foodEntries], async () => {
+  await db.transaction('rw', [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.settings, db.expenses, db.outfits, db.packItems, db.packChecks, db.cloudBases, db.guides, db.highlights, db.foodEntries, db.photoThemes, db.photoSpots], async () => {
     const trip = await db.trips.get(tripId);
     const inUse = await blobKeysUsedByOthers(tripId);
     const dropBlobs = (keys: string[]) => db.blobs.bulkDelete(keys.filter((k) => !inUse.has(k)));
@@ -535,8 +551,23 @@ export async function deleteTrip(tripId: string): Promise<void> {
       await dropBlobs(fk);
       await db.foodEntries.bulkDelete(fs.map((f) => f.id));
     }
+    // 2026-12-09 拍照机位专区跟着旅程删
+    {
+      const pts = await db.photoThemes.where('tripId').equals(tripId).toArray();
+      const pss = await db.photoSpots.where('tripId').equals(tripId).toArray();
+      const pk = [
+        ...pts.flatMap((t) => (t.coverKey ? [t.coverKey, `${t.coverKey}#thumb`] : [])),
+        ...pss.flatMap((s) => [...(s.refPhotoKey ? [s.refPhotoKey, `${s.refPhotoKey}#thumb`] : []), ...(s.shotPhotoKey ? [s.shotPhotoKey, `${s.shotPhotoKey}#thumb`] : [])]),
+      ];
+      await dropBlobs(pk);
+      await db.photoThemes.where('tripId').equals(tripId).delete();
+      await db.photoSpots.where('tripId').equals(tripId).delete();
+    }
     const items = await db.items.where('tripId').equals(tripId).toArray();
-    const itemPhotos = items.flatMap((it) => (it.photos ?? []).flatMap((k) => [k, `${k}#thumb`]));
+    const itemPhotos = items.flatMap((it) => [
+      ...(it.photos ?? []).flatMap((k) => [k, `${k}#thumb`]),
+      ...(it.links ?? []).flatMap((l) => (l.photoKey ? [l.photoKey, `${l.photoKey}#thumb`] : [])),
+    ]);
     const docs = await db.docs.where('tripId').equals(tripId).toArray();
     await dropBlobs([...docs.map((d) => d.blobKey), ...itemPhotos, ...(trip?.coverBlobKey ? [trip.coverBlobKey] : []), flightBackgroundKey(tripId, 'origin'), flightBackgroundKey(tripId, 'destination')]);
     await db.docs.bulkDelete(docs.map((d) => d.id));
@@ -582,6 +613,9 @@ interface BackupJson {
   highlights?: Highlight[];
   /** 2026-10-23 v7：全站美食册（照片在 blobs 里）。旧备份里的 foods / foodMarks（旧版美食专区）恢复时忽略 */
   foodEntries?: FoodEntry[];
+  /** 2026-12-09 v9：拍照打卡机位专区（主题与机位，照片在 blobs 里） */
+  photoThemes?: PhotoTheme[];
+  photoSpots?: PhotoSpot[];
   trips: Trip[];
   days: Day[];
   items: Item[];
@@ -624,9 +658,15 @@ export async function exportBackup(): Promise<Blob> {
     db.packChecks.toArray(),
   ]);
   const cloudBases = await db.cloudBases.toArray();
-  const [guides, highlights, foodEntries] = await Promise.all([db.guides.toArray(), db.highlights.toArray(), db.foodEntries.toArray()]);
+  const [guides, highlights, foodEntries, photoThemes, photoSpots] = await Promise.all([
+    db.guides.toArray(),
+    db.highlights.toArray(),
+    db.foodEntries.toArray(),
+    db.photoThemes.toArray(),
+    db.photoSpots.toArray(),
+  ]);
   return zipBackup(
-    { scope: 'all', attachments: true, trips, days, items, docs, itemStates, settings, expenses, garments, outfits, packItems, packChecks, cloudBases, guides, highlights, foodEntries },
+    { scope: 'all', attachments: true, trips, days, items, docs, itemStates, settings, expenses, garments, outfits, packItems, packChecks, cloudBases, guides, highlights, foodEntries, photoThemes, photoSpots },
     blobs,
   );
 }
@@ -653,7 +693,15 @@ async function tripBlobKeys(tripId: string): Promise<{ keys: string[]; missing: 
       ...(await db.highlights.where('tripId').equals(tripId).toArray()).flatMap((h) => (h.photoKey ? [h.photoKey] : [])),
       ...Object.values((await db.guides.get(tripId))?.days ?? {}).flatMap((d) => (d.photoKey ? [d.photoKey] : [])),
       ...(await db.foodEntries.where('tripId').equals(tripId).toArray()).flatMap((f) => (f.photoKey ? [f.photoKey, `${f.photoKey}#thumb`] : [])),
-      ...(await db.items.where('tripId').equals(tripId).toArray()).flatMap((it) => (it.photos ?? []).flatMap((k) => [k, `${k}#thumb`])),
+      ...(await db.photoThemes.where('tripId').equals(tripId).toArray()).flatMap((t) => (t.coverKey ? [t.coverKey, `${t.coverKey}#thumb`] : [])),
+      ...(await db.photoSpots.where('tripId').equals(tripId).toArray()).flatMap((s) => [
+        ...(s.refPhotoKey ? [s.refPhotoKey, `${s.refPhotoKey}#thumb`] : []),
+        ...(s.shotPhotoKey ? [s.shotPhotoKey, `${s.shotPhotoKey}#thumb`] : []),
+      ]),
+      ...(await db.items.where('tripId').equals(tripId).toArray()).flatMap((it) => [
+        ...(it.photos ?? []).flatMap((k) => [k, `${k}#thumb`]),
+        ...(it.links ?? []).flatMap((l) => (l.photoKey ? [l.photoKey, `${l.photoKey}#thumb`] : [])),
+      ]),
     ]),
   ];
   const present = wanted.length ? ((await db.blobs.where('key').anyOf(wanted).primaryKeys()) as string[]) : [];
@@ -710,6 +758,8 @@ export async function exportTripPackage(tripId: string, opts: { attachments: boo
       guides: await db.guides.where('tripId').equals(tripId).toArray(),
       highlights: await db.highlights.where('tripId').equals(tripId).toArray(),
       foodEntries: await db.foodEntries.where('tripId').equals(tripId).toArray(),
+      photoThemes: await db.photoThemes.where('tripId').equals(tripId).toArray(),
+      photoSpots: await db.photoSpots.where('tripId').equals(tripId).toArray(),
     },
     blobs,
   );
@@ -729,9 +779,11 @@ export async function restoreBackupDetailed(file: Blob): Promise<RestoreResult> 
   if (!raw) throw new Error('不是有效的备份文件');
   const json = JSON.parse(strFromU8(raw)) as BackupJson;
   if (json.app !== 'travel-rundown') throw new Error('不是有效的备份文件');
-  await db.transaction('rw', [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.settings, db.expenses, db.garments, db.outfits, db.packItems, db.packChecks, db.cloudBases, db.guides, db.highlights, db.foodEntries], async () => {
+  await db.transaction('rw', [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.settings, db.expenses, db.garments, db.outfits, db.packItems, db.packChecks, db.cloudBases, db.guides, db.highlights, db.foodEntries, db.photoThemes, db.photoSpots], async () => {
     await db.trips.bulkPut(json.trips);
     if (json.foodEntries?.length) await db.foodEntries.bulkPut(json.foodEntries);
+    if (json.photoThemes?.length) await db.photoThemes.bulkPut(json.photoThemes);
+    if (json.photoSpots?.length) await db.photoSpots.bulkPut(json.photoSpots);
     if (json.guides?.length) await db.guides.bulkPut(json.guides);
     if (json.highlights?.length) await db.highlights.bulkPut(json.highlights);
     if (json.cloudBases?.length) await db.cloudBases.bulkPut(json.cloudBases);
@@ -881,6 +933,7 @@ export type ItemPatch = Partial<
     Item,
     | 'type' | 'title' | 'start' | 'end' | 'endDayOffset' | 'timeNote' | 'place' | 'toPlace' | 'bookingRef' | 'bookingStatus'
     | 'note' | 'alt' | 'fixed' | 'flight' | 'lodging' | 'transit' | 'meal' | 'mustDo' | 'navUrl' | 'meta' | 'budget' | 'photos' | 'photoLayout'
+    | 'links' | 'photoThemeId'
   >
 > & { dayId?: string };
 
@@ -939,6 +992,21 @@ function cleanItem(it: Item): Item {
     }
     if (Object.keys(l).length) x.photoLayout = l;
     else delete x.photoLayout;
+  }
+  if (x.links) {
+    x.links = x.links
+      .map((l) => ({
+        id: l.id || uuid(),
+        title: l.title.trim(),
+        url: l.url.trim(),
+        ...(l.photoKey?.trim() ? { photoKey: l.photoKey.trim() } : {}),
+      }))
+      .filter((l) => l.title && l.url);
+    if (!x.links.length) delete x.links;
+  }
+  if (x.photoThemeId) {
+    x.photoThemeId = x.photoThemeId.trim();
+    if (!x.photoThemeId) delete x.photoThemeId;
   }
   if (!x.end) delete x.endDayOffset;
   if (x.start) delete x.timeNote;

@@ -29,6 +29,9 @@ const FoodGalleryPage = lazy(() => import('./features/food/GalleryPage'));
 const FoodDatabasePage = lazy(() => import('./features/food/DatabasePage'));
 const FoodImportPage = lazy(() => import('./features/food/FoodImportPage'));
 const FoodFormPage = lazy(() => import('./features/food/FoodFormPage'));
+const PhotosPage = lazy(() => import('./features/photos/PhotosPage'));
+const PhotoThemePage = lazy(() => import('./features/photos/PhotoThemePage'));
+const PhotoImportPage = lazy(() => import('./features/photos/PhotoImportPage'));
 const ItemEditPage = lazy(() => import('./features/ItemEditPage'));
 const UpdatePage = lazy(() => import('./features/UpdatePage'));
 const NotificationsPage = lazy(() => import('./features/NotificationsPage'));
@@ -59,6 +62,17 @@ function TripFood() {
     void setLastTrip(tripId).finally(() => setReady(true));
   }, [tripId]);
   return ready ? <Navigate to="/food" replace /> : null;
+}
+
+/** 2026-12-10：拍照打卡机位专区按旅程。/trip/<id>/photos 先把那份旅程设成当前旅程，再进拍照机位专区 */
+function TripPhotos() {
+  const { tripId } = useParams();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!tripId) return setReady(true);
+    void setLastTrip(tripId).finally(() => setReady(true));
+  }, [tripId]);
+  return ready ? <Navigate to="/photos" replace /> : null;
 }
 
 /** 2026-11-18：每一页（按浏览记录里的位置）各自记住滚动位置。点进去是新页 → 回到顶部；点「返回」→ 回到离开时的位置。 */
@@ -149,6 +163,10 @@ export default function App() {
         <Route path="/food/database/new" element={<FoodFormPage />} />
         <Route path="/food/database/:foodId" element={<FoodFormPage />} />
         <Route path="/trip/:tripId/food" element={<TripFood />} />
+        <Route path="/photos" element={<PhotosPage />} />
+        <Route path="/photos/theme/:themeId" element={<PhotoThemePage />} />
+        <Route path="/photos/theme/:themeId/ai-import" element={<PhotoImportPage />} />
+        <Route path="/trip/:tripId/photos" element={<TripPhotos />} />
         <Route path="/today" element={<TodayPage />} />
         <Route path="/trip/:tripId/today" element={<TodayPage />} />
         <Route path="/trip/:tripId/story" element={<StoryPage />} />

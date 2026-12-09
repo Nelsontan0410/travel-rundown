@@ -10,9 +10,11 @@ import { Icon } from '../components/Icon';
 import { db } from '../db/schema';
 import { appendItemPhotos, removeItemPhoto, setItemChecked, setItemStatus, updateItem } from '../db/repo';
 import { statusOf, useSettings, useTripData } from '../hooks/data';
+import { usePhotoZone } from '../hooks/photoSpots';
 import { navLink } from '../links/maps';
 import MustDoList from '../components/MustDoList';
 import { ingestItemPhotos, ItemPhotoGallery, type PhotoDropTarget } from '../components/ItemPhotos';
+import { ItemLinksGallery } from '../components/ItemLinks';
 import { PHOTO_ACCEPT } from '../lib/photo';
 import { fmtMoney, fmtMonthDay, fmtTimeRange, SEP, utcOffsetLabel } from '../domain/format';
 import {
@@ -76,6 +78,7 @@ export default function ItemPage() {
   const { itemId } = useParams();
   const item = useLiveQuery(async () => (itemId ? (await db.items.get(itemId)) ?? null : null), [itemId]);
   const td = useTripData(item?.tripId);
+  const photoZone = usePhotoZone(item?.tripId);
   const settings = useSettings();
   const [menu, setMenu] = useState(false);
   const [add, setAdd] = useState(false);
@@ -308,6 +311,17 @@ export default function ItemPage() {
       ),
     });
   }
+  if (item.links?.length) {
+    sections.push({
+      id: 'links',
+      node: (
+        <>
+          <SectionTitle>参考链接</SectionTitle>
+          <ItemLinksGallery links={item.links} />
+        </>
+      ),
+    });
+  }
   if (item.alt) {
     sections.push({
       id: 'alt',
@@ -341,6 +355,15 @@ export default function ItemPage() {
       ),
     });
   }
+
+  const linkedTheme = item.photoThemeId ? photoZone?.themes.find((t) => t.id === item.photoThemeId) : undefined;
+  const linkedSpots = linkedTheme ? (photoZone?.spots.filter((s) => s.themeId === linkedTheme.id) ?? []) : [];
+  const linkedShot = linkedSpots.filter((s) => s.shot).length;
+  const openPhotoSpots = () => {
+    const from = encodeURIComponent(`/item/${item.id}`);
+    if (linkedTheme) nav(`/photos/theme/${linkedTheme.id}?from=${from}`);
+    else nav(`/photos?from=${from}`);
+  };
 
   const layout = item.photoLayout;
   const liveScale = draftScale ?? layout?.scale ?? 100;
@@ -468,6 +491,27 @@ export default function ItemPage() {
           </div>
           <StatusChip variant={chip.variant}>{chip.label}</StatusChip>
         </div>
+
+        <button type="button" className={p.photoLinkBanner} onClick={openPhotoSpots}>
+          <span className={p.photoLinkLeft}>
+            <span className={p.photoLinkTile}>
+              <Icon name="Camera" size="sm" />
+            </span>
+            <span className={p.photoLinkText}>
+              <span className={p.photoLinkTitle}>
+                {linkedTheme ? `拍照机位 · ${linkedTheme.name}` : '拍照打卡机位专区'}
+              </span>
+              <span className={p.photoLinkSub}>
+                {linkedTheme
+                  ? linkedSpots.length
+                    ? `已拍 ${linkedShot}/${linkedSpots.length} 个机位 · 点进后可一键返回`
+                    : '暂无具体机位 · 点进添加'
+                  : '查看本趟旅程机位清单 · 点进后可一键返回'}
+              </span>
+            </span>
+          </span>
+          <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
+        </button>
 
         <input
           ref={photoInputRef}

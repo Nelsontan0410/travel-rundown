@@ -1,3 +1,5 @@
+import type { PhotoSpotCategory } from './photoSpots';
+
 // 数据结构以 PRD「数据结构」为准；带「设计新增」的是设计参考「数据绑定」要求的字段。
 export type ItemType = 'flight' | 'lodging' | 'spot' | 'transit' | 'meal' | 'note';
 export type MealKind = 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -32,6 +34,8 @@ export interface Trip {
   departTime?: string;
   /** Landing 航班卡的独立设置；不改变导入行程日期和航班项目。 */
   flightCountdown?: FlightCountdownSettings;
+  /** 2026-12-09：拍照打卡机位专区的自定义分类（缺省用默认 5 类） */
+  photoCategories?: PhotoSpotCategory[];
   /** 2026-10-18：已开启同步时的云端信息（主用户或被邀请的同伴） */
   cloud?: TripCloud;
   sourceMd: string;
@@ -104,12 +108,24 @@ export interface Item {
   photos?: string[];
   /** 2026-12-09：详情页照片的摆放位置与尺寸（默认顶部、适中、100% 宽） */
   photoLayout?: ItemPhotoLayout;
+  /** 2026-12-09：参考资料 / 灵感链接（小红书、攻略等），以 Gallery 图文卡片呈现 */
+  links?: ItemLink[];
+  /** 2026-12-09：关联的拍照机位主题 id（从日程详情一键进入） */
+  photoThemeId?: string;
+}
+
+export interface ItemLink {
+  id: string;
+  title: string;
+  url: string;
+  /** 封面图在 blobs 表里的键（cloud:<sha256>），可选 */
+  photoKey?: string;
 }
 
 export type ItemPhotoPos = 'top' | 'afterMustDo' | 'bottom';
 export type ItemPhotoSize = 'sm' | 'md' | 'full';
 export type ItemPhotoAlign = 'left' | 'center' | 'right';
-export type ItemSectionId = 'place' | 'info' | 'budget' | 'mustDo' | 'booking' | 'alt' | 'note' | 'meta';
+export type ItemSectionId = 'place' | 'info' | 'budget' | 'mustDo' | 'links' | 'booking' | 'alt' | 'note' | 'meta';
 export interface ItemPhotoLayout {
   pos?: ItemPhotoPos;
   size?: ItemPhotoSize;

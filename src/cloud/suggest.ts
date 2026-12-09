@@ -109,13 +109,18 @@ export const changeLine = (c: SuggestionChange) =>
       : `${OP_LABEL[c.op]}${KIND_LABEL[c.kind]} · ${c.title}`
     : `${OP_LABEL[c.op]} · ${c.dayIndex ? `Day ${c.dayIndex} ` : ''}${c.title}`;
 
+const itemCloudPhotos = (it?: Item): string[] => [
+  ...(it?.photos ?? []),
+  ...(it?.links?.map((l) => l.photoKey).filter((k): k is string => !!k) ?? []),
+].filter((k) => k.startsWith('cloud:'));
+
 /** 同伴：把选中的修改提交给主用户 */
 export async function submitSuggestion(tripId: string, note: string, itemIds: string[]): Promise<string> {
   const all = await myLocalChanges(tripId);
   let pick = all.filter((c) => itemIds.includes(c.itemId));
   if (!pick.length) throw new Error('请至少选一处修改');
   const be0 = await backend();
-  if (pick.some((c) => isEntity(c) || !!c.item?.photos?.length)) pick = await withRealFiles(tripId, pick, (await be0.ensureSession()).userId);
+  if (pick.some((c) => isEntity(c) || itemCloudPhotos(c.item).length > 0)) pick = await withRealFiles(tripId, pick, (await be0.ensureSession()).userId);
   const trip = await db.trips.get(tripId);
   const summary: PublishSummary = {
     added: pick.filter((c) => c.op === 'add').length,
@@ -128,7 +133,7 @@ export async function submitSuggestion(tripId: string, note: string, itemIds: st
 }
 
 /**
- * 提交前：行程项以外的内容换成真正的内容哈希，并把主用户版本里没有的文件（含行程项照片）上传到 <旅程>/s/<自己>/<哈希>。
+ * 提交前：行程项以外的内容换成真正的内容哈希，并把主用户版本里没有的文件（含行程项照片与参考链接封面）上传到 <旅程>/s/<自己>/<哈希>。
  * 主用户版本里已经有的文件不重复上传（主用户本来就读得到）。
  */
 async function withRealFiles(tripId: string, pick: SuggestionChange[], userId: string): Promise<SuggestionChange[]> {
@@ -139,15 +144,15 @@ async function withRealFiles(tripId: string, pick: SuggestionChange[], userId: s
   for (const [k, h] of files) if (!keyOf.has(h)) keyOf.set(h, k);
   const known = new Set([
     ...sharedEntities(base?.snapshot).flatMap((e) => e.files.map((f) => f.hash)),
-    ...(base?.snapshot.items ?? []).flatMap((it) => (it.photos ?? []).filter((k) => k.startsWith('cloud:')).map((k) => k.slice(6))),
+    ...(base?.snapshot.items ?? []).flatMap((it) => itemCloudPhotos(it).map((k) => k.slice(6))),
   ]);
   const be = await backend();
   const out: SuggestionChange[] = [];
   for (const c of pick) {
     if (!isEntity(c)) {
-      if (c.op !== 'remove' && c.item?.photos?.length) {
-        for (const k of c.item.photos) {
-          if (!k.startsWith('cloud:')) continue;
+      const pKeys = c.op !== 'remove' ? itemCloudPhotos(c.item) : [];
+      if (pKeys.length) {
+        for (const k of pKeys) {
           const hash = k.slice(6);
           if (known.has(hash)) continue;
           const rec = await db.blobs.get(k);
@@ -343,10 +348,11 @@ export async function revertLocal(tripId: string, itemId: string): Promise<void>
     if (cur) await deleteItem(itemId);
     return;
   }
-  if (o.photos?.length) {
+  const revertPhotos = itemCloudPhotos(o);
+  if (revertPhotos.length) {
     await ensureFiles(
       tripId,
-      o.photos.filter((k) => k.startsWith('cloud:')).map((k) => ({ key: k, hash: k.slice(6), mime: 'image/jpeg' })),
+      revertPhotos.map((k) => ({ key: k, hash: k.slice(6), mime: 'image/jpeg' })),
     );
   }
   const days = await db.days.where('tripId').equals(tripId).toArray();
@@ -420,12 +426,15 @@ export async function decide(tripId: string, sg: CloudSuggestion, decisions: Rec
   const accept = sg.changes.filter((c) => decisions[c.itemId] === 'accept');
   for (const c of accept) {
     if (isEntity(c) && c.op !== 'remove') await ensureFiles(tripId, filesFor(c.kind, c.data), sg.authorId);
-    else if (!isEntity(c) && c.op !== 'remove' && c.item?.photos?.length) {
-      await ensureFiles(
-        tripId,
-        c.item.photos.filter((k) => k.startsWith('cloud:')).map((k) => ({ key: k, hash: k.slice(6), mime: 'image/jpeg' })),
-        sg.authorId,
-      );
+    else if (!isEntity(c) && c.op !== 'remove') {
+      const pKeys = itemCloudPhotos(c.item);
+      if (pKeys.length) {
+        await ensureFiles(
+          tripId,
+          pKeys.map((k) => ({ key: k, hash: k.slice(6), mime: 'image/jpeg' })),
+          sg.authorId,
+        );
+      }
     }
   }
   // 旅程资料（可能改出发日期，会重算 key）先处理，再处理每一项、资料、亮点、美食

@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type { BlobRecord, Day, Doc, Expense, Garment, Item, ItemState, Outfit, PackCheck, PackItem, Settings, Trip } from '../domain/types';
 import type { Guide, Highlight } from '../domain/guide';
 import { pickTripForFood, type FoodEntry } from '../domain/food';
+import type { PhotoSpot, PhotoTheme } from '../domain/photoSpots';
 import { migrateItemV2 } from '../domain/migrate';
 import type { TripSnapshot } from '../cloud/snapshot';
 
@@ -30,6 +31,8 @@ export class RundownDB extends Dexie {
   guides!: Table<Guide, string>;
   highlights!: Table<Highlight, string>;
   foodEntries!: Table<FoodEntry, string>;
+  photoThemes!: Table<PhotoTheme, string>;
+  photoSpots!: Table<PhotoSpot, string>;
 
   constructor() {
     super('travel-rundown');
@@ -84,6 +87,11 @@ export class RundownDB extends Dexie {
             }
           });
       });
+    // v9（2026-12-09）：拍照打卡机位专区（主题 → 多个机位，按旅程分册）
+    this.version(9).stores({
+      photoThemes: 'id, tripId, category',
+      photoSpots: 'id, tripId, themeId',
+    });
   }
 }
 

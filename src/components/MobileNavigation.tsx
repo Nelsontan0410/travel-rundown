@@ -68,6 +68,7 @@ function Navigation() {
       { label: '预算', icon: 'Wallet', run: () => go(path('ledger')) },
       { label: '行李·准备', icon: 'ShoppingBag', run: () => showPanel('prepare') },
       { label: '美食', icon: 'Utensils', run: () => go('/food') },
+      { label: '机位', icon: 'Camera', run: () => go('/photos') },
     ],
     overview: [
       { label: '今日行程', icon: 'CalendarDays', run: () => go(path('today')) },
@@ -78,8 +79,8 @@ function Navigation() {
       { label: '通知', icon: 'Bell', run: () => go('/notifications') },
     ],
   };
-  // 美食专区全屏显示，不要底栏
-  if (pathname.startsWith('/doc/') || pathname === '/food' || pathname.startsWith('/food/')) return null;
+  // 美食专区与拍照机位专区全屏显示，不要底栏
+  if (pathname.startsWith('/doc/') || pathname === '/food' || pathname.startsWith('/food/') || pathname === '/photos' || pathname.startsWith('/photos/')) return null;
   return <>
     {open && <div className={s.dismiss} data-mobile-nav-dismiss onClick={() => { setOpen(null); trigger.current?.focus(); }} />}
     <nav className={s.nav} aria-label="手机版主导航">

@@ -4,6 +4,7 @@
 import type { Day, Doc, Item, Trip } from '../domain/types';
 import { sortHighlights, type Focus, type Guide, type GuideTip, type Highlight, type HighlightCategory } from '../domain/guide';
 import { sortFoods, type FoodEntry } from '../domain/food';
+import { sortSpots, sortThemes, type PhotoSpot, type PhotoTheme } from '../domain/photoSpots';
 
 export interface SnapshotDoc extends Omit<Doc, 'blobKey' | 'fromCloud'> {
   /** 文件内容的 sha256（链接资料没有） */
@@ -51,7 +52,7 @@ export interface SnapshotFood extends Omit<FoodEntry, 'photoKey' | 'tripId' | 'u
 
 export interface TripSnapshot {
   schema: 1;
-  trip: Pick<Trip, 'title' | 'startDate' | 'endDate' | 'homeTz' | 'destination' | 'budget' | 'participants' | 'departTime' | 'translate' | 'flightCountdown'> & {
+  trip: Pick<Trip, 'title' | 'startDate' | 'endDate' | 'homeTz' | 'destination' | 'budget' | 'participants' | 'departTime' | 'translate' | 'flightCountdown' | 'photoCategories'> & {
     coverHash?: string;
     coverMime?: string;
   };
@@ -62,6 +63,9 @@ export interface TripSnapshot {
   guide?: SnapshotGuide;
   /** 2026-10-23 之前的版本没有这一项 */
   food?: SnapshotFood[];
+  /** 2026-12-10 拍照打卡机位专区（主题与机位；照片键已是 cloud:<sha256>） */
+  photoThemes?: PhotoTheme[];
+  photoSpots?: PhotoSpot[];
 }
 
 /** 比较内容时忽略：原文行号、显示顺序（别的项插进来会重新编号）、key（按规则从内容算出）、所属旅程 */
@@ -100,10 +104,13 @@ export function buildSnapshot(
   fileHashOf: (blobKey: string) => string | undefined,
   guideData?: { guide?: Guide; highlights: Highlight[]; mimeOf?: (blobKey: string) => string | undefined },
   food?: FoodEntry[],
+  photoData?: { themes: PhotoTheme[]; spots: PhotoSpot[] },
 ): TripSnapshot {
   const coverHash = trip.coverBlobKey ? fileHashOf(trip.coverBlobKey) : undefined;
   const guide = guideData ? buildGuide(guideData.guide, guideData.highlights, fileHashOf, guideData.mimeOf) : undefined;
   const foods = food?.length ? buildFood(food, fileHashOf, guideData?.mimeOf) : undefined;
+  const photoThemes = photoData?.themes.length ? sortThemes(photoData.themes).map((t) => ({ ...t, tripId: trip.id })) : undefined;
+  const photoSpots = photoData?.spots.length ? sortSpots(photoData.spots).map((s) => ({ ...s, tripId: trip.id })) : undefined;
   return {
     schema: 1,
     trip: {
@@ -118,6 +125,7 @@ export function buildSnapshot(
       translate: trip.translate,
       // 2026-11-19 启程倒计时的航班时间跟着版本发布，同伴不用自己再设
       ...(trip.flightCountdown ? { flightCountdown: trip.flightCountdown } : {}),
+      ...(trip.photoCategories?.length ? { photoCategories: trip.photoCategories } : {}),
       ...(coverHash ? { coverHash } : {}),
     },
     days: [...days].sort((a, b) => a.index - b.index).map((d) => ({ ...d, tripId: trip.id })),
@@ -129,6 +137,8 @@ export function buildSnapshot(
     }),
     ...(guide ? { guide } : {}),
     ...(foods ? { food: foods } : {}),
+    ...(photoThemes ? { photoThemes } : {}),
+    ...(photoSpots ? { photoSpots } : {}),
   };
 }
 
@@ -241,11 +251,11 @@ export function diffGuide(base: SnapshotGuide | undefined, next: SnapshotGuide |
 export const ITEM_FIELD_LABEL: Record<string, string> = {
   type: '类型', title: '标题', dayId: '日期', start: '开始时间', end: '结束时间', endDayOffset: '跨日', timeNote: '时间说明',
   place: '地点', toPlace: '终点', bookingRef: '预订编号', bookingStatus: '预订状态', note: '备注', alt: '备选方案', fixed: '固定时间',
-  flight: '航班信息', lodging: '住宿信息', transit: '交通信息', meal: '餐别', mustDo: '必逛 / 必吃', navUrl: '导航链接', meta: '其他信息', order: '顺序', budget: '预算', photos: '照片', photoLayout: '照片排版',
+  flight: '航班信息', lodging: '住宿信息', transit: '交通信息', meal: '餐别', mustDo: '必逛 / 必吃', navUrl: '导航链接', meta: '其他信息', order: '顺序', budget: '预算', photos: '照片', photoLayout: '照片排版', links: '参考链接', photoThemeId: '拍照主题',
 };
 const TRIP_FIELD_LABEL: Record<string, string> = {
   title: '旅程名称', startDate: '出发日期', endDate: '结束日期', homeTz: '出发地时区', destination: '目的地', budget: '预算',
-  participants: '人数', departTime: '出发时间', translate: '翻译语言', coverHash: '封面', flightCountdown: '航班时间',
+  participants: '人数', departTime: '出发时间', translate: '翻译语言', coverHash: '封面', flightCountdown: '航班时间', photoCategories: '机位分类',
 };
 
 export interface ItemChange {
@@ -266,8 +276,46 @@ export interface SnapshotDiff {
   guide: string[];
   /** 2026-10-23 美食册的改动，一条一句话 */
   food: string[];
+  /** 2026-12-10 拍照机位专区的改动，一条一句话 */
+  photos?: string[];
   /** 改动总数（给「有 N 处改动」用） */
   count: number;
+}
+
+function diffPhotoSpots(
+  baseThemes: PhotoTheme[] | undefined,
+  nextThemes: PhotoTheme[] | undefined,
+  baseSpots: PhotoSpot[] | undefined,
+  nextSpots: PhotoSpot[] | undefined,
+): string[] {
+  const out: string[] = [];
+  const cleanT = (t: PhotoTheme) => {
+    const { order: _o, updatedAt: _u, tripId: _t, ...rest } = t;
+    void _o; void _u; void _t;
+    return rest;
+  };
+  const cleanS = (s: PhotoSpot) => {
+    const { order: _o, updatedAt: _u, tripId: _t, ...rest } = s;
+    void _o; void _u; void _t;
+    return rest;
+  };
+  const bt = new Map((baseThemes ?? []).map((t) => [t.id, t]));
+  const nt = new Map((nextThemes ?? []).map((t) => [t.id, t]));
+  for (const t of nextThemes ?? []) {
+    const o = bt.get(t.id);
+    if (!o) out.push(`新增机位主题 · ${t.name}`);
+    else if (stable(cleanT(o)) !== stable(cleanT(t))) out.push(`修改机位主题 · ${t.name}`);
+  }
+  for (const t of baseThemes ?? []) if (!nt.has(t.id)) out.push(`删除机位主题 · ${t.name}`);
+  const bs = new Map((baseSpots ?? []).map((s) => [s.id, s]));
+  const ns = new Map((nextSpots ?? []).map((s) => [s.id, s]));
+  for (const s of nextSpots ?? []) {
+    const o = bs.get(s.id);
+    if (!o) out.push(`新增机位 · ${s.name}`);
+    else if (stable(cleanS(o)) !== stable(cleanS(s))) out.push(`修改机位 · ${s.name}`);
+  }
+  for (const s of baseSpots ?? []) if (!ns.has(s.id)) out.push(`删除机位 · ${s.name}`);
+  return out;
 }
 
 function itemFields(a: Item, b: Item): string[] {
@@ -376,5 +424,10 @@ export function diffSnapshots(base: TripSnapshot | undefined, next: TripSnapshot
   items.sort((a, b) => (a.dayIndex ?? 0) - (b.dayIndex ?? 0));
   const guide = base ? diffGuide(base.guide, next.guide) : [];
   const food = base ? diffFood(base.food, next.food) : [];
-  return { trip, days, items, docs, guide, food, count: trip.length + days.length + items.length + docs.length + guide.length + food.length };
+  const photos = base ? diffPhotoSpots(base.photoThemes, next.photoThemes, base.photoSpots, next.photoSpots) : [];
+  return {
+    trip, days, items, docs, guide, food,
+    ...(photos.length ? { photos } : {}),
+    count: trip.length + days.length + items.length + docs.length + guide.length + food.length + photos.length,
+  };
 }

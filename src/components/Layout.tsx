@@ -12,7 +12,7 @@ import { useOverlay } from '../hooks/layout';
 import { unreadOf, useCloud } from '../store/cloud';
 
 /** 手机底栏只有 trips / itinerary / docs / notify；电脑侧栏还有这趟旅程的各个页面 */
-export type TabKey = 'trips' | 'itinerary' | 'docs' | 'notify' | 'story' | 'highlights' | 'ledger' | 'outfits' | 'food' | 'settings';
+export type TabKey = 'trips' | 'itinerary' | 'docs' | 'notify' | 'story' | 'highlights' | 'ledger' | 'outfits' | 'food' | 'photos' | 'settings';
 
 interface ScreenProps {
   header?: ReactNode;
@@ -131,11 +131,11 @@ const TABS: { key: MainKey; label: string; to: string; icon: 'Home' | 'CalendarD
 /** 电脑侧栏里不在底栏上的页面，手机上高亮它们所属的底栏项 */
 const MOBILE_OF: Record<TabKey, MainKey> = {
   trips: 'trips', itinerary: 'itinerary', docs: 'docs', notify: 'notify',
-  story: 'itinerary', highlights: 'itinerary', ledger: 'itinerary', outfits: 'itinerary', food: 'trips', settings: 'trips',
+  story: 'itinerary', highlights: 'itinerary', ledger: 'itinerary', outfits: 'itinerary', food: 'trips', photos: 'itinerary', settings: 'trips',
 };
 
 /** 2026-10-20：电脑侧栏的完整导航（和旅程页同一个侧栏、同一种样式），标题写清楚每页是做什么的 */
-// 2026-11-15 侧栏重新分三块：① 这趟旅程（封面 / 亮点 / 每日行程 / 预订凭证）② 旅途助手（美食专区 / 旅行账本 / 穿搭打包）
+// 2026-11-15 侧栏重新分三块：① 这趟旅程（封面 / 亮点 / 每日行程 / 预订凭证）② 旅途助手（美食专区 / 拍照机位 / 旅行账本 / 穿搭打包）
 // ③ 最下面（通知 / 旅程设置 / 账号）。「我的旅程」放在最上面。
 type Group = 'all' | 'trip' | 'tools' | 'end';
 function deskItems(tripId: string | null | undefined): { key: TabKey; label: string; to: string; icon: IconKey; group: Group }[] {
@@ -155,6 +155,7 @@ function deskItems(tripId: string | null | undefined): { key: TabKey; label: str
         ] as const)),
     // 2026-10-23 美食专区全站共用，不属于某一趟旅程
     { key: 'food', label: '美食专区', to: '/food', icon: 'Utensils', group: 'tools' },
+    { key: 'photos', label: '拍照机位', to: '/photos', icon: 'Camera', group: 'tools' },
     ...(t
       ? ([
           { key: 'ledger', label: '旅行账本', to: t('ledger'), icon: 'Wallet', group: 'tools' },
