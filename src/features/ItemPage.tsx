@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import p from './Page.module.css';
@@ -12,7 +12,7 @@ import { appendItemPhotos, removeItemPhoto, setItemChecked, setItemStatus, updat
 import { statusOf, useSettings, useTripData } from '../hooks/data';
 import { navLink } from '../links/maps';
 import MustDoList from '../components/MustDoList';
-import { ingestItemPhotos, ItemPhotoGallery } from '../components/ItemPhotos';
+import { ingestItemPhotos, ItemPhotoGallery, type PhotoDropTarget } from '../components/ItemPhotos';
 import { PHOTO_ACCEPT } from '../lib/photo';
 import { fmtMoney, fmtMonthDay, fmtTimeRange, SEP, utcOffsetLabel } from '../domain/format';
 import {
@@ -41,7 +41,7 @@ import { addressCard } from '../domain/address';
 import { translateUrl } from '../links/linkLabel';
 import { AddDocSheet } from './AddDoc';
 import SourceSheet from '../components/SourceSheet';
-import type { Item, ItemPhotoLayout, Place } from '../domain/types';
+import type { Item, ItemPhotoLayout, ItemSectionId, Place } from '../domain/types';
 
 function placeLines(pl: Place, city?: string): string[] {
   const lines: string[] = [];
@@ -83,7 +83,9 @@ export default function ItemPage() {
   const [show, setShow] = useState(false);
   const [addrOpen, setAddrOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [freeBottom, setFreeBottom] = useState(0);
+  const [photoAdjusting, setPhotoAdjusting] = useState(false);
+  const [draftScale, setDraftScale] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<PhotoDropTarget | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   // 防连点：刚跳到下一项的瞬间，按钮在同一位置，第二下不能把下一项也标掉
@@ -173,169 +175,57 @@ export default function ItemPage() {
   const toggleCheck = (t: string) =>
     void setItemChecked(td.trip.id, item.key, checked.includes(t) ? checked.filter((x) => x !== t) : [...checked, t]);
   const openTranslate = () => openExternal(translateUrl(td.trip.translate.to));
-  const isFreePhoto = !!item.photoLayout?.free;
-  const photoPos = isFreePhoto ? 'top' : (item.photoLayout?.pos ?? 'top');
   const hasMustDo = !!item.mustDo?.length;
   const handleLayoutChange = (next: ItemPhotoLayout) => void updateItem(item.id, { photoLayout: next });
-  const renderPhotoGallery = (spaced = false) => (
-    <ItemPhotoGallery
-      photos={photos}
-      title={item.title}
-      busy={photoBusy}
-      layout={item.photoLayout}
-      spaced={spaced}
-      canvasRef={canvasRef}
-      onAdd={pickPhotos}
-      onRemove={handleRemovePhoto}
-      onLayoutChange={handleLayoutChange}
-      onFreeBottomChange={setFreeBottom}
-    />
-  );
 
-  return (
-    <>
-    <TripThemeScope theme={td.trip.theme} />
-    <Screen
-      tab="itinerary"
-      header={<BackHeader title="行程详情" right={{ icon: 'MoreHorizontal', label: '更多', onClick: () => setMenu(true) }} />}
-      bottom={
-        status === 'todo' ? (
-          <>
-            <Button icon="CheckCircle2" onClick={() => void finish('done')}>
-              标记完成
-            </Button>
-            <Button variant="outline" style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }} onClick={() => void finish('skipped')}>
-              跳过
-            </Button>
-            <Button
-              variant="outline"
-              icon="Languages"
-              style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }}
-              aria-label="打开翻译"
-              onClick={openTranslate}
-            >
-              翻译
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="outline" onClick={() => set('todo')}>
-              改为待完成
-            </Button>
-            <Button
-              variant="outline"
-              icon="Languages"
-              style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }}
-              aria-label="打开翻译"
-              onClick={openTranslate}
-            >
-              翻译
-            </Button>
-          </>
-        )
-      }
-    >
-      <div ref={canvasRef} className={p.itemCanvas} style={freeBottom ? { minHeight: `${freeBottom}px` } : undefined}>
-      <div className={p.itemTopRow}>
-        <div className={p.itemTags}>
-          <span className={p.tag}>
-            <Icon name={itemIcon(item)} size="sm" />
-            {item.type === 'meal' && item.meal ? `${TYPE_LABEL.meal}${SEP}${MEAL_LABEL[item.meal]}` : TYPE_LABEL[item.type]}
-          </span>
-          {item.fixed && <span className={p.tag}>固定时间</span>}
-        </div>
-        <div className={p.itemTopActions}>
-          <button
-            type="button"
-            className={p.topPhotoBtn}
-            aria-label="添加照片"
-            disabled={photoBusy}
-            onClick={pickPhotos}
-          >
-            <Icon name="Camera" size="xs" />
-            <span>{photoBusy ? '处理中…' : photos.length ? `${photos.length}` : '照片'}</span>
-          </button>
-          <button
-            type="button"
-            className={p.topEditBtn}
-            aria-label="编辑这一项"
-            onClick={() => nav(`/item/${item.id}/edit`)}
-          >
-            <Icon name="Pencil" size="xs" />
-          </button>
-        </div>
-      </div>
-
-      <h1 className={p.h1}>{item.title}</h1>
-
-      <div className={p.timeBar}>
-        <div className={p.timeBadge}>
-          <span className={p.timeDate}>
-            <Icon name="CalendarDays" size="chip" color="var(--color-accent)" />
-            {fmtMonthDay(day.date)}
-          </span>
-          {prettyTime && (
-            <>
-              <span className={p.timeSep} aria-hidden />
-              <span className={p.timeClock}>{prettyTime}</span>
-            </>
+  // 按顺序收集当前项所有可见区块，让照片可以插入任意间隙，或缩小后与任意区块左右并排（绝不遮盖）
+  const sections: { id: ItemSectionId; node: ReactNode }[] = [];
+  if (item.place || (item.toPlace && (item.type === 'flight' || item.type === 'transit')) || navUrl || addr) {
+    sections.push({
+      id: 'place',
+      node: (
+        <>
+          {item.place && (
+            <LocationCard name={item.place.name} lines={placeLines(item.place, [day.city, td.trip.destination].filter(Boolean).join(SEP))} onCopy={() => copyPlace(item.place!)} />
           )}
-          {tzLabel && <span className={p.timeTz}>{tzLabel}</span>}
-        </div>
-        <StatusChip variant={chip.variant}>{chip.label}</StatusChip>
-      </div>
-
-      {photoPos === 'top' && renderPhotoGallery(false)}
-      <input
-        ref={photoInputRef}
-        type="file"
-        accept={PHOTO_ACCEPT}
-        multiple
-        hidden
-        onChange={(e) => void handlePickPhotos(e.target.files)}
-      />
-
-      {item.place && (
-        <LocationCard name={item.place.name} lines={placeLines(item.place, [day.city, td.trip.destination].filter(Boolean).join(SEP))} onCopy={() => copyPlace(item.place!)} />
-      )}
-      {item.toPlace && (item.type === 'flight' || item.type === 'transit') && (
-        <div className={p.mt8}>
-          <LocationCard name={item.toPlace.name} lines={placeLines(item.toPlace)} onCopy={() => copyPlace(item.toPlace!)} />
-        </div>
-      )}
-
-      {(navUrl || addr) && (
-        <div className={p.btnRow}>
-          {navUrl && (
-            <Button icon="Navigation" onClick={openRoute}>
-              看路线
-            </Button>
+          {item.toPlace && (item.type === 'flight' || item.type === 'transit') && (
+            <div className={p.mt8}>
+              <LocationCard name={item.toPlace.name} lines={placeLines(item.toPlace)} onCopy={() => copyPlace(item.toPlace!)} />
+            </div>
           )}
-          {addr && (
-            <Button variant="outline" icon="MapPin" onClick={() => setAddrOpen(true)}>
-              给司机看
-            </Button>
+          {(navUrl || addr) && (
+            <div className={p.btnRow}>
+              {navUrl && (
+                <Button icon="Navigation" onClick={openRoute}>
+                  看路线
+                </Button>
+              )}
+              {addr && (
+                <Button variant="outline" icon="MapPin" onClick={() => setAddrOpen(true)}>
+                  给司机看
+                </Button>
+              )}
+            </div>
           )}
-        </div>
-      )}
-      {addr && (
-        <AddressCardSheet
-          open={addrOpen}
-          onClose={() => setAddrOpen(false)}
-          card={addr}
-          onCopy={(text, what) => void copyWithToast(text, `已复制${what}`)}
-          onRoute={navUrl ? openRoute : undefined}
-        />
-      )}
-
-      {info && (
+        </>
+      ),
+    });
+  }
+  if (info) {
+    sections.push({
+      id: 'info',
+      node: (
         <>
           <SectionTitle>{info.title}</SectionTitle>
           <KeyValueCard rows={info.rows} />
         </>
-      )}
-
-      {item.budget !== undefined && (
+      ),
+    });
+  }
+  if (item.budget !== undefined) {
+    sections.push({
+      id: 'budget',
+      node: (
         <>
           <SectionTitle>预算</SectionTitle>
           <KeyValueCard
@@ -345,18 +235,24 @@ export default function ItemPage() {
             ]}
           />
         </>
-      )}
-
-      {hasMustDo && (
+      ),
+    });
+  }
+  if (hasMustDo) {
+    sections.push({
+      id: 'mustDo',
+      node: (
         <>
           <SectionTitle>{mustDoTitle(item)}</SectionTitle>
           <MustDoList title={item.type === 'meal' ? '推荐必吃' : '必逛 / 必体验'} items={item.mustDo!} checked={checked} onToggle={toggleCheck} />
         </>
-      )}
-
-      {photoPos === 'afterMustDo' && renderPhotoGallery(true)}
-
-      {hasBooking && (
+      ),
+    });
+  }
+  if (hasBooking) {
+    sections.push({
+      id: 'booking',
+      node: (
         <>
           <SectionTitle>关联预订</SectionTitle>
           <BookingCard
@@ -409,30 +305,228 @@ export default function ItemPage() {
             onOpenLink={(url) => openExternal(url)}
           />
         </>
-      )}
-
-      {item.alt && (
+      ),
+    });
+  }
+  if (item.alt) {
+    sections.push({
+      id: 'alt',
+      node: (
         <>
           <SectionTitle>备选方案</SectionTitle>
           <NoteBox>{item.alt}</NoteBox>
         </>
-      )}
-
-      {item.note && (
+      ),
+    });
+  }
+  if (item.note) {
+    sections.push({
+      id: 'note',
+      node: (
         <>
           <SectionTitle>行程备注</SectionTitle>
           <NoteBox>{item.note}</NoteBox>
         </>
-      )}
-
-      {metaRows.length > 0 && (
+      ),
+    });
+  }
+  if (metaRows.length > 0) {
+    sections.push({
+      id: 'meta',
+      node: (
         <>
           <SectionTitle>详细信息</SectionTitle>
           <KeyValueCard rows={metaRows} />
         </>
-      )}
+      ),
+    });
+  }
 
-      {photoPos === 'bottom' && renderPhotoGallery(true)}
+  const layout = item.photoLayout;
+  const liveScale = draftScale ?? layout?.scale ?? 100;
+  const secIds = new Set(sections.map((s) => s.id));
+  const besideId = photos.length && layout?.beside && liveScale <= 60 && secIds.has(layout.beside) ? layout.beside : undefined;
+  const besideSide = layout?.side === 'right' ? 'right' : 'left';
+  let afterId: 'top' | ItemSectionId = 'top';
+  if (!besideId && photos.length) {
+    if (layout?.after === 'bottom' && sections.length) afterId = sections[sections.length - 1].id;
+    else if (layout?.after && layout.after !== 'top' && layout.after !== 'bottom' && secIds.has(layout.after)) afterId = layout.after;
+    else if (layout?.beside && secIds.has(layout.beside)) afterId = layout.beside;
+    else if (layout?.pos === 'afterMustDo' && secIds.has('mustDo')) afterId = 'mustDo';
+    else if (layout?.pos === 'bottom' && sections.length) afterId = sections[sections.length - 1].id;
+  }
+
+  const renderPhotoGallery = (spaced = false, besideMode = false) => (
+    <ItemPhotoGallery
+      photos={photos}
+      title={item.title}
+      busy={photoBusy}
+      layout={layout}
+      spaced={spaced}
+      besideMode={besideMode}
+      adjusting={photoAdjusting}
+      onAdjustingChange={setPhotoAdjusting}
+      draftScale={draftScale}
+      onDraftScaleChange={setDraftScale}
+      onDropTargetChange={setDropTarget}
+      canvasRef={canvasRef}
+      onAdd={pickPhotos}
+      onRemove={handleRemovePhoto}
+      onLayoutChange={handleLayoutChange}
+    />
+  );
+
+  return (
+    <>
+    <TripThemeScope theme={td.trip.theme} />
+    <Screen
+      tab="itinerary"
+      header={<BackHeader title="行程详情" right={{ icon: 'MoreHorizontal', label: '更多', onClick: () => setMenu(true) }} />}
+      bottom={
+        status === 'todo' ? (
+          <>
+            <Button icon="CheckCircle2" onClick={() => void finish('done')}>
+              标记完成
+            </Button>
+            <Button variant="outline" style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }} onClick={() => void finish('skipped')}>
+              跳过
+            </Button>
+            <Button
+              variant="outline"
+              icon="Languages"
+              style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }}
+              aria-label="打开翻译"
+              onClick={openTranslate}
+            >
+              翻译
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="outline" onClick={() => set('todo')}>
+              改为待完成
+            </Button>
+            <Button
+              variant="outline"
+              icon="Languages"
+              style={{ flex: '0 0 auto', paddingInline: 'var(--space-3)' }}
+              aria-label="打开翻译"
+              onClick={openTranslate}
+            >
+              翻译
+            </Button>
+          </>
+        )
+      }
+    >
+      <div ref={canvasRef} className={`${p.itemCanvas} ${photoAdjusting ? p.itemCanvasAdjusting : ''}`}>
+        <div className={p.itemTopRow}>
+          <div className={p.itemTags}>
+            <span className={p.tag}>
+              <Icon name={itemIcon(item)} size="sm" />
+              {item.type === 'meal' && item.meal ? `${TYPE_LABEL.meal}${SEP}${MEAL_LABEL[item.meal]}` : TYPE_LABEL[item.type]}
+            </span>
+            {item.fixed && <span className={p.tag}>固定时间</span>}
+          </div>
+          <div className={p.itemTopActions}>
+            <button
+              type="button"
+              className={p.topPhotoBtn}
+              aria-label="添加照片"
+              disabled={photoBusy}
+              onClick={pickPhotos}
+            >
+              <Icon name="Camera" size="xs" />
+              <span>{photoBusy ? '处理中…' : photos.length ? `${photos.length}` : '照片'}</span>
+            </button>
+            <button
+              type="button"
+              className={p.topEditBtn}
+              aria-label="编辑这一项"
+              onClick={() => nav(`/item/${item.id}/edit`)}
+            >
+              <Icon name="Pencil" size="xs" />
+            </button>
+          </div>
+        </div>
+
+        <h1 className={p.h1}>{item.title}</h1>
+
+        <div className={p.timeBar}>
+          <div className={p.timeBadge}>
+            <span className={p.timeDate}>
+              <Icon name="CalendarDays" size="chip" color="var(--color-accent)" />
+              {fmtMonthDay(day.date)}
+            </span>
+            {prettyTime && (
+              <>
+                <span className={p.timeSep} aria-hidden />
+                <span className={p.timeClock}>{prettyTime}</span>
+              </>
+            )}
+            {tzLabel && <span className={p.timeTz}>{tzLabel}</span>}
+          </div>
+          <StatusChip variant={chip.variant}>{chip.label}</StatusChip>
+        </div>
+
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept={PHOTO_ACCEPT}
+          multiple
+          hidden
+          onChange={(e) => void handlePickPhotos(e.target.files)}
+        />
+
+        {dropTarget?.kind === 'slot' && dropTarget.after === 'top' && <div className={p.dropLine} aria-hidden />}
+        {!besideId && afterId === 'top' && renderPhotoGallery(false, false)}
+
+        {sections.map((sec) => {
+          const isBeside = besideId === sec.id;
+          const dropSide = dropTarget?.kind === 'beside' && dropTarget.section === sec.id ? dropTarget.side : null;
+          const secCls = [
+            p.itemSection,
+            dropSide === 'left' ? p.dropBesideLeft : '',
+            dropSide === 'right' ? p.dropBesideRight : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return (
+            <Fragment key={sec.id}>
+              <div data-item-section={sec.id} className={secCls}>
+                {isBeside ? (
+                  <div className={p.besideRow}>
+                    {besideSide === 'left' && (
+                      <div className={p.besidePhoto} style={{ flexBasis: `${liveScale}%` }}>
+                        {renderPhotoGallery(false, true)}
+                      </div>
+                    )}
+                    <div className={p.besideBody}>{sec.node}</div>
+                    {besideSide === 'right' && (
+                      <div className={p.besidePhoto} style={{ flexBasis: `${liveScale}%` }}>
+                        {renderPhotoGallery(false, true)}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  sec.node
+                )}
+              </div>
+              {dropTarget?.kind === 'slot' && dropTarget.after === sec.id && <div className={p.dropLine} aria-hidden />}
+              {!besideId && afterId === sec.id && renderPhotoGallery(true, false)}
+            </Fragment>
+          );
+        })}
+
+        {addr && (
+          <AddressCardSheet
+            open={addrOpen}
+            onClose={() => setAddrOpen(false)}
+            card={addr}
+            onCopy={(text, what) => void copyWithToast(text, `已复制${what}`)}
+            onRoute={navUrl ? openRoute : undefined}
+          />
+        )}
       </div>
 
       <Menu

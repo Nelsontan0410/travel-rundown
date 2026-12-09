@@ -69,17 +69,17 @@ describe('行程项多张照片：本机、重导、旅行包与清理', () => {
     await appendItemPhotos(meal.id, [p1, p2, p1]);
     expect((await db.items.get(meal.id))?.photos).toEqual([p1, p2]);
     const { updateItem } = await import('../db/repo');
-    await updateItem(meal.id, { photoLayout: { free: true, x: 18.4, y: 240, size: 'full', scale: 72 } });
-    expect((await db.items.get(meal.id))?.photoLayout).toEqual({ free: true, x: 18.4, y: 240, size: 'full', scale: 72 });
+    await updateItem(meal.id, { photoLayout: { beside: 'note', side: 'left', size: 'full', scale: 45 } });
+    expect((await db.items.get(meal.id))?.photoLayout).toEqual({ beside: 'note', side: 'left', size: 'full', scale: 45 });
 
-    // 重新导入同一份 MD：不把照片和自由排版当成被删除的改动，且确认导入后照片和坐标仍在
+    // 重新导入同一份 MD：不把照片和并排排版当成被删除的改动，且确认导入后照片和排版仍在
     const r2 = parseMd(md);
     const diff = diffImport(await loadDiffOld(tripId), flattenParsed(r2.days));
     expect(diff.changed).toEqual([]);
     await saveImport(r2, md, tripId);
     const after = (await db.items.where('tripId').equals(tripId).toArray()).find((i) => i.key === meal.key)!;
     expect(after.photos).toEqual([p1, p2]);
-    expect(after.photoLayout).toEqual({ free: true, x: 18.4, y: 240, size: 'full', scale: 72 });
+    expect(after.photoLayout).toEqual({ beside: 'note', side: 'left', size: 'full', scale: 45 });
 
     await removeItemPhoto(after.id, p1);
     expect((await db.items.get(after.id))?.photos).toEqual([p2]);

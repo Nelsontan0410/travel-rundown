@@ -23,6 +23,31 @@
 
 /* 02 */
 .itemCanvas { position: relative; }
+.itemCanvasAdjusting { padding-bottom: 108px; }
+.itemSection { position: relative; transition: transform var(--duration) var(--ease); }
+.besideRow { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-4); }
+.besidePhoto { min-width: 0; flex-shrink: 0; }
+.besideBody { flex: 1; min-width: 0; }
+.besideBody > h2:first-child { margin-top: 0; }
+.dropLine {
+  position: relative; height: 3px; border-radius: var(--radius-full); background: var(--color-accent);
+  margin: var(--space-2) 0; box-shadow: 0 0 0 3px var(--focus-glow);
+}
+.dropLine::before, .dropLine::after {
+  content: ''; position: absolute; top: 50%; transform: translateY(-50%);
+  width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--color-accent);
+}
+.dropLine::before { left: 0; }
+.dropLine::after { right: 0; }
+.dropBesideLeft, .dropBesideRight {
+  border-radius: var(--radius-md); box-shadow: 0 0 0 2px var(--focus-glow);
+}
+.dropBesideLeft::before, .dropBesideRight::after {
+  content: ''; position: absolute; top: var(--space-2); bottom: var(--space-2); width: 4px;
+  border-radius: var(--radius-full); background: var(--color-accent); z-index: 6;
+}
+.dropBesideLeft::before { left: -6px; }
+.dropBesideRight::after { right: -6px; }
 .itemTopRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-1); }
 .itemTags { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
 .itemTopActions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }

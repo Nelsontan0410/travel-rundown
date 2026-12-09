@@ -6,7 +6,11 @@ import { useBlobUrl } from '../hooks/data';
 import { makeThumb, PHOTO_ACCEPT, PhotoError, processPhoto, storageErrorText } from '../lib/photo';
 import { saveItemPhoto } from '../db/repo';
 import { toast } from '../store/ui';
-import type { ItemPhotoLayout, ItemPhotoSize } from '../domain/types';
+import type { ItemPhotoAlign, ItemPhotoLayout, ItemPhotoSize, ItemSectionId } from '../domain/types';
+
+export type PhotoDropTarget =
+  | { kind: 'slot'; after: 'top' | ItemSectionId; align: ItemPhotoAlign }
+  | { kind: 'beside'; section: ItemSectionId; side: 'left' | 'right' };
 
 /** 处理并保存用户选中的多张照片，返回保存好的 cloud:<sha256> 键列表 */
 export async function ingestItemPhotos(fileList: FileList | File[]): Promise<string[]> {
@@ -62,10 +66,6 @@ type DragSession =
       pointerId: number;
       downX: number;
       downY: number;
-      startX: number;
-      startY: number;
-      startScale: number;
-      canvasW: number;
       moved: boolean;
     }
   | {
@@ -73,78 +73,87 @@ type DragSession =
       pointerId: number;
       downX: number;
       startScale: number;
-      startX: number;
-      startY: number;
-      wasFree: boolean;
       canvasW: number;
+      isRightBeside: boolean;
     };
 
-/** 行程详情页里的照片框：点「调整」后像设计图一样直接按住拖动到任意位置、拖右下角缩放大小 */
+/** 根据当前手指坐标计算不遮挡的落点：区块间隙插槽，或缩小（≤60%）时自动左右并排 */
+function hitTestDrop(canvas: HTMLElement, clientX: number, clientY: number, scale: number): PhotoDropTarget {
+  const cr = canvas.getBoundingClientRect();
+  const rx = cr.width > 0 ? Math.max(0, Math.min(1, (clientX - cr.left) / cr.width)) : 0.5;
+  const align: ItemPhotoAlign = scale >= 95 ? 'center' : rx < 0.34 ? 'left' : rx > 0.66 ? 'right' : 'center';
+  const nodes = Array.from(canvas.querySelectorAll<HTMLElement>('[data-item-section]'));
+
+  // 1) 图片缩小到 ≤ 60% 且拖到某个区块的左 / 右两侧 → 自动左右并排避让
+  if (scale <= 60 && (rx < 0.36 || rx > 0.64)) {
+    for (const el of nodes) {
+      const id = el.dataset.itemSection as ItemSectionId | undefined;
+      if (!id) continue;
+      const r = el.getBoundingClientRect();
+      const pad = r.height > 84 ? r.height * 0.14 : 4;
+      if (clientY >= r.top + pad && clientY <= r.bottom - pad) {
+        return { kind: 'beside', section: id, side: rx < 0.5 ? 'left' : 'right' };
+      }
+    }
+  }
+
+  // 2) 否则插到最近的区块间隙，其余区块自动顺延下移不遮盖
+  let after: 'top' | ItemSectionId = 'top';
+  for (const el of nodes) {
+    const id = el.dataset.itemSection as ItemSectionId | undefined;
+    if (!id) continue;
+    const r = el.getBoundingClientRect();
+    if (clientY > (r.top + r.bottom) / 2) after = id;
+  }
+  return { kind: 'slot', after, align };
+}
+
+/** 行程详情页照片框：点「调整」后可拖到任意区块之间插队，或缩小后拖到区块左右自动并排避让 */
 export function ItemPhotoGallery({
   photos,
   title,
   busy,
   layout,
   spaced,
+  besideMode,
+  adjusting,
+  onAdjustingChange,
+  draftScale,
+  onDraftScaleChange,
+  onDropTargetChange,
   canvasRef,
   onAdd,
   onRemove,
   onLayoutChange,
-  onFreeBottomChange,
 }: {
   photos: string[];
   title: string;
   busy?: boolean;
   layout?: ItemPhotoLayout;
   spaced?: boolean;
+  besideMode?: boolean;
+  adjusting: boolean;
+  onAdjustingChange: (on: boolean) => void;
+  draftScale: number | null;
+  onDraftScaleChange: (v: number | null) => void;
+  onDropTargetChange: (t: PhotoDropTarget | null) => void;
   canvasRef?: RefObject<HTMLDivElement | null>;
   onAdd: () => void;
   onRemove: (key: string) => void;
   onLayoutChange?: (next: ItemPhotoLayout) => void;
-  onFreeBottomChange?: (bottomPx: number) => void;
 }) {
   const [viewerIdx, setViewerIdx] = useState<number | null>(null);
-  const [adjusting, setAdjusting] = useState(false);
-  const [draft, setDraft] = useState<ItemPhotoLayout | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSession | null>(null);
-  const draftRef = useRef<ItemPhotoLayout | null>(null);
+  const targetRef = useRef<PhotoDropTarget | null>(null);
+  const scaleRef = useRef<number | null>(null);
   const touchX = useRef<number | null>(null);
 
-  const cur: ItemPhotoLayout = draft ?? layout ?? {};
-  const isFree = !!cur.free;
+  const cur: ItemPhotoLayout = layout ?? {};
   const size: ItemPhotoSize = cur.size ?? 'md';
-  const scale = cur.scale ?? 100;
-  const x = cur.x ?? 0;
-  const y = cur.y ?? 0;
-
-  useEffect(() => {
-    if (!dragRef.current) {
-      setDraft(null);
-      draftRef.current = null;
-    }
-  }, [layout]);
-
-  // 自由模式下，测量照片底边位置，保证画布底部自动撑开不裁切
-  useEffect(() => {
-    if (!onFreeBottomChange) return;
-    if (!photos.length || !isFree) {
-      onFreeBottomChange(0);
-      return;
-    }
-    const report = () => {
-      const h = wrapRef.current?.offsetHeight ?? 0;
-      onFreeBottomChange(Math.ceil(y + h + 24));
-    };
-    report();
-    const el = wrapRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [isFree, y, photos.length, adjusting, size, scale, onFreeBottomChange]);
+  const scale = draftScale ?? cur.scale ?? 100;
+  const align = cur.align ?? 'center';
 
   useEffect(() => {
     if (viewerIdx === null) return;
@@ -168,40 +177,22 @@ export function ItemPhotoGallery({
 
   if (!photos.length) return null;
 
-  const updateDraft = (next: ItemPhotoLayout) => {
-    draftRef.current = next;
-    setDraft(next);
-  };
-
   const commitLayout = (next: ItemPhotoLayout) => {
-    draftRef.current = null;
-    setDraft(null);
     onLayoutChange?.(next);
   };
 
   const startMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!adjusting || !onLayoutChange) return;
-    const canvas = canvasRef?.current;
-    const frame = frameRef.current;
-    if (!canvas || !frame) return;
-    const cr = canvas.getBoundingClientRect();
-    const fr = frame.getBoundingClientRect();
-    if (!cr.width) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const startScale = Math.max(25, Math.min(100, Math.round((fr.width / cr.width) * 100)));
     dragRef.current = {
       mode: 'move',
       pointerId: e.pointerId,
       downX: e.clientX,
       downY: e.clientY,
-      startX: isFree ? x : Math.max(0, ((fr.left - cr.left) / cr.width) * 100),
-      startY: isFree ? y : Math.max(0, fr.top - cr.top),
-      startScale,
-      canvasW: cr.width,
       moved: false,
     };
-    setDragging(true);
+    targetRef.current = null;
   };
 
   const startResize = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -221,12 +212,10 @@ export function ItemPhotoGallery({
       pointerId: e.pointerId,
       downX: e.clientX,
       startScale,
-      startX: isFree ? x : Math.max(0, ((fr.left - cr.left) / cr.width) * 100),
-      startY: isFree ? y : Math.max(0, fr.top - cr.top),
-      wasFree: isFree,
       canvasW: cr.width,
+      isRightBeside: !!besideMode && cur.side === 'right',
     };
-    setDragging(true);
+    scaleRef.current = startScale;
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
@@ -236,30 +225,25 @@ export function ItemPhotoGallery({
     if (d.mode === 'move') {
       const dx = e.clientX - d.downX;
       const dy = e.clientY - d.downY;
-      if (!d.moved && Math.hypot(dx, dy) < 4) return;
+      if (!d.moved && Math.hypot(dx, dy) < 5) return;
       d.moved = true;
-      const nextX = Math.max(0, Math.min(Math.max(0, 100 - d.startScale), d.startX + (dx / d.canvasW) * 100));
-      const nextY = Math.max(0, d.startY + dy);
-      updateDraft({
-        ...cur,
-        free: true,
-        scale: d.startScale,
-        x: Math.round(nextX * 10) / 10,
-        y: Math.round(nextY),
-      });
-      // 拖到屏幕上下边缘时轻柔自动滚动，方便把图片拖到更靠下的位置
+      setDragOffset({ x: dx, y: dy });
+      const canvas = canvasRef?.current;
+      if (canvas) {
+        const hit = hitTestDrop(canvas, e.clientX, e.clientY, scale);
+        targetRef.current = hit;
+        onDropTargetChange(hit);
+      }
       const vh = window.innerHeight;
-      if (e.clientY > vh - 96) window.scrollBy(0, 12);
+      if (e.clientY > vh - 110) window.scrollBy(0, 12);
       else if (e.clientY < 80) window.scrollBy(0, -12);
     } else {
       const dx = e.clientX - d.downX;
-      const nextScale = Math.max(25, Math.min(100, Math.round(d.startScale + (dx / d.canvasW) * 100)));
-      const nextX = d.wasFree ? Math.max(0, Math.min(Math.max(0, 100 - nextScale), d.startX)) : undefined;
-      updateDraft({
-        ...cur,
-        scale: nextScale,
-        ...(d.wasFree ? { free: true, x: Math.round((nextX ?? 0) * 10) / 10, y: Math.round(d.startY) } : {}),
-      });
+      // 图片并排在右侧时，向左拖是放大、向右拖是缩小；其他情况向右拖是放大
+      const signedDx = d.isRightBeside ? -dx : dx;
+      const nextScale = Math.max(25, Math.min(100, Math.round(d.startScale + (signedDx / d.canvasW) * 100)));
+      scaleRef.current = nextScale;
+      onDraftScaleChange(nextScale);
     }
   };
 
@@ -267,40 +251,65 @@ export function ItemPhotoGallery({
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
     dragRef.current = null;
-    setDragging(false);
-    if (draftRef.current) commitLayout(draftRef.current);
+    if (d.mode === 'move') {
+      setDragOffset(null);
+      const hit = targetRef.current;
+      targetRef.current = null;
+      onDropTargetChange(null);
+      if (hit) {
+        if (hit.kind === 'beside') {
+          commitLayout({ size, scale: Math.min(scale, 60), beside: hit.section, side: hit.side });
+        } else {
+          commitLayout({ size, scale, after: hit.after, align: hit.align });
+        }
+      }
+    } else {
+      const nextScale = scaleRef.current ?? scale;
+      scaleRef.current = null;
+      onDraftScaleChange(null);
+      if (cur.beside && nextScale > 60) {
+        // 拉宽超过 60% 自动切回独占一行，避免旁边文字挤成竖条
+        commitLayout({ size, scale: nextScale, after: cur.beside, align: 'center' });
+      } else {
+        commitLayout({ ...cur, size, scale: nextScale });
+      }
+    }
   };
 
   const activeIdx = viewerIdx !== null ? Math.min(viewerIdx, photos.length - 1) : null;
   const activeKey = activeIdx !== null ? photos[activeIdx] : undefined;
   const singleSizeCls = size === 'sm' ? s.singleSm : size === 'full' ? s.singleFull : s.singleMd;
   const slideSizeCls = size === 'sm' ? s.slideSm : size === 'full' ? s.slideFull : s.slideMd;
+  const alignCls = align === 'left' ? s.alignLeft : align === 'right' ? s.alignRight : s.alignCenter;
 
   const wrapCls = [
     s.gallery,
-    spaced && !isFree ? s.gallerySpaced : '',
-    isFree ? s.galleryFree : '',
-    adjusting ? s.galleryEditing : '',
+    besideMode ? s.galleryBeside : spaced ? s.gallerySpaced : '',
   ]
     .filter(Boolean)
     .join(' ');
 
-  const wrapStyle = isFree ? { left: `${x}%`, top: `${y}px`, width: `${scale}%` } : undefined;
   const frameCls = [
     photos.length === 1 ? s.singleWrap : s.multiWrap,
+    !besideMode && scale < 100 ? alignCls : '',
     adjusting ? s.editingFrame : '',
-    dragging ? s.draggingFrame : '',
+    dragOffset ? s.draggingFrame : '',
   ]
     .filter(Boolean)
     .join(' ');
 
+  const frameStyle = {
+    ...(!besideMode && scale < 100 ? { width: `${scale}%` } : {}),
+    ...(dragOffset ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) scale(1.02)` } : {}),
+  };
+
   return (
-    <div ref={wrapRef} className={wrapCls} style={wrapStyle}>
+    <div className={wrapCls}>
       {photos.length === 1 ? (
         <div
           ref={frameRef}
           className={frameCls}
-          style={!isFree && scale < 100 ? { width: `${scale}%` } : undefined}
+          style={frameStyle}
           onPointerDown={startMove}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -336,7 +345,7 @@ export function ItemPhotoGallery({
                   type="button"
                   className={s.cornerPill}
                   aria-label="自由拖动与调整大小"
-                  onClick={() => setAdjusting(true)}
+                  onClick={() => onAdjustingChange(true)}
                 >
                   <Icon name="SlidersHorizontal" size="chip" />
                   <span>调整</span>
@@ -352,7 +361,7 @@ export function ItemPhotoGallery({
         <div
           ref={frameRef}
           className={frameCls}
-          style={!isFree && scale < 100 ? { width: `${scale}%`, marginInline: 'auto' } : undefined}
+          style={frameStyle}
           onPointerDown={startMove}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -364,7 +373,7 @@ export function ItemPhotoGallery({
                 type="button"
                 className={s.cornerPill}
                 aria-label="自由拖动与调整大小"
-                onClick={() => setAdjusting(true)}
+                onClick={() => onAdjustingChange(true)}
               >
                 <Icon name="SlidersHorizontal" size="chip" />
                 <span>调整排版</span>
@@ -413,41 +422,45 @@ export function ItemPhotoGallery({
         </div>
       )}
 
-      {adjusting && onLayoutChange && (
-        <div className={s.layoutPanel} role="region" aria-label="照片自由排版工具条" onPointerDown={(e) => e.stopPropagation()}>
-          <div className={s.layoutHead}>
-            <span className={s.layoutHint}>按住图片拖到任意位置 · 拖右下角改大小</span>
-          </div>
-          <div className={s.layoutRow}>
-            <div className={s.segGroup}>
-              {SIZE_OPTS.map((o) => (
-                <button
-                  key={o.value}
-                  type="button"
-                  aria-pressed={size === o.value}
-                  className={`${s.segBtn} ${size === o.value ? s.segBtnOn : ''}`}
-                  onClick={() => commitLayout({ ...cur, size: o.value })}
-                >
-                  {o.label}
-                </button>
-              ))}
+      {adjusting &&
+        onLayoutChange &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className={s.editDock} role="region" aria-label="照片排版工具条">
+            <div className={s.layoutHead}>
+              <span className={s.layoutHint}>
+                {scale <= 60 ? '拖到区块间插队，或拖到区块左右自动并排' : '按住图片上下拖放插队 · 缩小到 60% 内可左右并排'}
+              </span>
+              <span className={s.scaleChip}>{scale}%</span>
             </div>
-          </div>
-          <div className={s.layoutRow}>
-            <span className={s.scaleChip}>宽度 {scale}%</span>
-            <button
-              type="button"
-              className={s.resetBtn}
-              onClick={() => commitLayout({ pos: 'top', size: 'md', scale: 100 })}
-            >
-              还原默认
-            </button>
-            <button type="button" className={s.doneBtn} onClick={() => setAdjusting(false)}>
-              完成
-            </button>
-          </div>
-        </div>
-      )}
+            <div className={s.layoutRow}>
+              <div className={s.segGroup}>
+                {SIZE_OPTS.map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    aria-pressed={size === o.value}
+                    className={`${s.segBtn} ${size === o.value ? s.segBtnOn : ''}`}
+                    onClick={() => commitLayout({ ...cur, size: o.value })}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={s.resetBtn}
+                onClick={() => commitLayout({ size: 'md', scale: 100, after: 'top', align: 'center' })}
+              >
+                还原
+              </button>
+              <button type="button" className={s.doneBtn} onClick={() => onAdjustingChange(false)}>
+                完成
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {activeIdx !== null &&
         activeKey &&

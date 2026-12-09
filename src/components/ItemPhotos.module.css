@@ -1,4 +1,4 @@
-/* 行程详情页的多图相册、自由拖拽缩放排版与全屏查看器。全部颜色、圆角、阴影均取自 tokens.css */
+/* 行程详情页的多图相册、Notion 式自由插槽/并排避让拖拽、拖角缩放与全屏查看器。全部变量取自 tokens.css */
 .gallery {
   position: relative;
   margin-top: var(--space-1);
@@ -7,28 +7,33 @@
 .gallerySpaced {
   margin-top: var(--space-4);
 }
-.galleryFree {
-  position: absolute;
+.galleryBeside {
   margin: 0;
-  z-index: 10;
-}
-.galleryEditing {
-  z-index: 14;
+  min-width: 0;
 }
 
-/* 单张照片：手帐相纸边框 + 轻柔投影，支持自由拖拽与缩放 */
+/* 独占一行时的水平对齐 */
+.alignLeft {
+  margin-right: auto;
+}
+.alignCenter {
+  margin-inline: auto;
+}
+.alignRight {
+  margin-left: auto;
+}
+
+/* 单张照片：手帐相纸边框 + 轻柔投影 */
 .singleWrap {
   position: relative;
-  margin-inline: auto;
   padding: var(--space-1);
   border-radius: var(--radius-md);
   background: var(--color-snap-paper);
   border: var(--border-w) solid var(--color-border);
   box-shadow: var(--shadow-photo);
 }
-.galleryFree .singleWrap {
+.galleryBeside .singleWrap {
   width: 100%;
-  margin-inline: 0;
 }
 
 .editingFrame {
@@ -40,7 +45,10 @@
   cursor: grab;
 }
 .draggingFrame {
+  position: relative;
+  z-index: 35;
   cursor: grabbing;
+  opacity: 0.92;
   box-shadow: var(--shadow-overlay);
 }
 
@@ -58,7 +66,7 @@
   box-shadow: var(--shadow-raised);
 }
 
-/* 右下角自由缩放手柄（设计图风格） */
+/* 右下角自由缩放手柄 */
 .resizeHandle {
   position: absolute;
   right: -10px;
@@ -124,7 +132,7 @@
 
 .placeholder {
   width: 100%;
-  min-height: 120px;
+  min-height: 100px;
   height: 100%;
   display: flex;
   align-items: center;
@@ -145,7 +153,7 @@
 
 .cornerPill {
   position: relative;
-  height: 30px;
+  height: 28px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
   display: inline-flex;
@@ -162,15 +170,10 @@
 .cornerPill::before {
   content: '';
   position: absolute;
-  inset: -7px -4px;
-}
-.cornerPillOn {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-leather-hi);
+  inset: -8px -4px;
 }
 .cornerIcon {
-  width: 30px;
+  width: 28px;
   padding: 0;
   justify-content: center;
 }
@@ -198,7 +201,7 @@
   margin: 0 calc(-1 * var(--page-x));
   padding: var(--space-1) var(--page-x) var(--space-2);
 }
-.galleryFree .strip {
+.galleryBeside .strip {
   margin: 0;
   padding: var(--space-1);
 }
@@ -217,8 +220,8 @@
   border: var(--border-w) solid var(--color-border);
   box-shadow: var(--shadow-photo);
 }
-.galleryFree .slide {
-  flex: 0 0 84%;
+.galleryBeside .slide {
+  flex: 0 0 88%;
   max-width: none;
 }
 
@@ -278,9 +281,14 @@
   background: var(--color-surface);
 }
 
-/* 浮动排版工具条（比例 + 还原 + 完成） */
-.layoutPanel {
-  margin-top: var(--space-3);
+/* 底部全宽浮动排版条（编辑模式时浮在操作栏上方，小图也不怕溢出） */
+.editDock {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--h-tabbar) + var(--safe-bottom) + var(--h-btn-lg) + var(--space-4));
+  width: min(calc(100% - var(--page-x) * 2), calc(var(--content-max) - var(--page-x) * 2));
+  z-index: 30;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   background-color: var(--color-surface);
@@ -290,7 +298,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  min-width: 224px;
 }
 
 .layoutHead {
@@ -320,7 +327,7 @@
 }
 
 .segBtn {
-  height: 30px;
+  height: 32px;
   border-radius: var(--radius-sm);
   border: var(--border-w) solid var(--color-border);
   background: var(--color-surface-subtle);
@@ -342,11 +349,11 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--color-accent-text);
-  margin-right: auto;
+  white-space: nowrap;
 }
 
 .resetBtn {
-  height: 30px;
+  height: 32px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   border: var(--border-w) solid var(--color-border);
@@ -354,10 +361,11 @@
   color: var(--color-text-2);
   font-size: var(--fs-caption);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .doneBtn {
-  height: 30px;
+  height: 32px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
   border: var(--border-w) solid var(--color-leather-edge);
@@ -367,6 +375,7 @@
   font-size: var(--fs-caption);
   font-weight: 600;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* 全屏查看器 */
@@ -528,5 +537,11 @@
   .strip {
     margin: 0;
     padding-inline: 0;
+  }
+}
+@media (min-width: 1024px) {
+  .editDock {
+    left: calc(50% + var(--sidebar-w) / 2);
+    bottom: calc(var(--h-btn-lg) + var(--space-4));
   }
 }
