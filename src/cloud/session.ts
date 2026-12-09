@@ -202,7 +202,8 @@ export async function restoreFromCloud(onProgress?: (title: string) => void): Pr
         await db.trips.update(t.id, { cloud: { role: 'owner', version: v.version, ownerName: t.ownerName, syncedAt: new Date().toISOString() } });
       }
       out.restored.push(t.title || '未命名旅程');
-    } catch {
+    } catch (e) {
+      console.warn('[cloud] 找回旅程失败', t.id, e);
       out.failed.push(t.title || '未命名旅程');
     }
   }
@@ -221,8 +222,8 @@ function autoRestore(): Promise<void> {
       if (!hasAccount(s)) return;
       const r = await restoreFromCloud();
       if (r.restored.length) toast(`已从云端找回 ${r.restored.length} 份旅程`);
-    } catch {
-      /* 离线等：安静跳过 */
+    } catch (e) {
+      console.warn('[cloud] 自动找回跳过', e); /* 离线等：安静跳过 */
     } finally {
       setTimeout(() => {
         restoring = null;
@@ -344,7 +345,8 @@ export async function autoSyncLocalTrips(onStart?: (n: number) => void): Promise
       try {
         await enableSync(t.id, name);
         out.done++;
-      } catch {
+      } catch (e) {
+        console.warn('[cloud] 自动发布失败', t.id, e);
         out.failed++;
       }
     }

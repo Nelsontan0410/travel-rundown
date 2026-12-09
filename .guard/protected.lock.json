@@ -1,6 +1,6 @@
 {
-  "netlify.toml": "ae98f8691c3c5afa170cd6ac8edc6b92f5c493b755004999f02ec75119ebb43a",
-  "package.json": "fe2f6504dad113cad376ad870b3e54db3f47191af8fa256dc0fa8bce8c8e92b7",
+  "netlify.toml": "36779d308f621b0106c04aa6101db7e6e75f07d92245e227b52c695189504571",
+  "package.json": "2b5d2fb7de33c00becf73c2473efcb7983878a1443a6109e3a88589091eb9e00",
   "qa/fixtures/hokkaido-nomarks.md": "61fe27d868739663fc35d50ad20756f222c9542af44025809b388983c7ab44bb",
   "qa/fixtures/hokkaido.md": "9e0dcb697248851f9abc4540398619e1793a7ff8de1da72fbad90f53fb1742cc",
   "src/__tests__/account.test.ts": "45a8cca4132b0677f632e7cbe51beb472a66d36d68965a12fa25ecc0d14334e8",
