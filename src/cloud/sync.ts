@@ -75,8 +75,9 @@ async function loadLocal(tripId: string) {
 export async function currentSnapshot(tripId: string, mode: HashMode = 'real'): Promise<{ snapshot: TripSnapshot; files: Map<string, string> }> {
   const { trip, days, items, docs, guide, highlights, food } = await loadLocal(tripId);
   const foodKeys = food.flatMap((f) => (f.photoKey ? [f.photoKey, thumbKeyOf(f.photoKey)] : []));
+  const itemKeys = items.flatMap((i) => i.photos ?? []);
   const photoKeys = [...highlights.flatMap((h) => (h.photoKey ? [h.photoKey] : [])), ...Object.values(guide?.days ?? {}).flatMap((d) => (d.photoKey ? [d.photoKey] : [])), ...foodKeys];
-  const keys = [...docs.filter((d) => !isLinkDoc(d)).map((d) => d.blobKey), ...(trip.coverBlobKey ? [trip.coverBlobKey] : []), ...photoKeys];
+  const keys = [...docs.filter((d) => !isLinkDoc(d)).map((d) => d.blobKey), ...(trip.coverBlobKey ? [trip.coverBlobKey] : []), ...photoKeys, ...itemKeys];
   const files = await hashesFor(keys, mode);
   const photoMime = new Map<string, string>();
   for (const r of photoKeys.length ? await db.blobs.bulkGet(photoKeys) : []) if (r) photoMime.set(r.key, r.blob.type);
@@ -220,6 +221,11 @@ export async function applyUpdate(
     want(cloudBlobKey(f.photoHash), f.photoHash, f.photoMime);
     // 缩略图放在「照片键#thumb」，美食页面按这个规则找
     if (f.thumbHash) want(thumbKeyOf(cloudBlobKey(f.photoHash)), f.thumbHash, 'image/jpeg');
+  }
+  for (const it of inc.items) {
+    for (const k of it.photos ?? []) {
+      if (k.startsWith('cloud:')) want(k, k.slice(6), 'image/jpeg');
+    }
   }
   const keys = [...wanted.keys()];
   const have = new Set((keys.length ? await db.blobs.where('key').anyOf(keys).primaryKeys() : []) as string[]);

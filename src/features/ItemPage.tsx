@@ -8,10 +8,12 @@ import { Button, Caption, NoteBox, SectionTitle, StatusChip } from '../component
 import { BookingCard, KeyValueCard, LocationCard } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { db } from '../db/schema';
-import { setItemChecked, setItemStatus } from '../db/repo';
+import { appendItemPhotos, removeItemPhoto, setItemChecked, setItemStatus } from '../db/repo';
 import { statusOf, useSettings, useTripData } from '../hooks/data';
 import { navLink } from '../links/maps';
 import MustDoList from '../components/MustDoList';
+import { ingestItemPhotos, ItemPhotoGallery } from '../components/ItemPhotos';
+import { PHOTO_ACCEPT } from '../lib/photo';
 import { fmtMoney, fmtMonthDay, fmtTimeRange, SEP, utcOffsetLabel } from '../domain/format';
 import {
   bookingChip,
@@ -80,6 +82,8 @@ export default function ItemPage() {
   const [srcOpen, setSrcOpen] = useState(false);
   const [show, setShow] = useState(false);
   const [addrOpen, setAddrOpen] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   // 防连点：刚跳到下一项的瞬间，按钮在同一位置，第二下不能把下一项也标掉
   const lockUntil = useRef(0);
 
@@ -92,8 +96,40 @@ export default function ItemPage() {
   const docs = docsForItem(td.docs, item.key);
   const fileDocs = docs.filter((d) => !isLinkDoc(d));
   const time = fmtTimeRange(item.start, item.end, item.endDayOffset);
+  const prettyTime =
+    item.start && item.end
+      ? `${item.start} – ${item.end}${item.endDayOffset ? ` +${item.endDayOffset}` : ''}`
+      : time || item.timeNote || '';
   // 航班起飞时间是出发地当地时间，和当天时区可能不同，所以不标 UTC 偏移
-  const dateLine = `${fmtMonthDay(day.date)}${time ? ` ${time}` : ''}${time && item.type !== 'flight' ? `${SEP}${utcOffsetLabel(day.tz)}` : ''}`;
+  const tzLabel = time && item.type !== 'flight' ? utcOffsetLabel(day.tz) : '';
+  const dateLine = `${fmtMonthDay(day.date)}${time ? ` ${time}` : ''}${tzLabel ? `${SEP}${tzLabel}` : ''}`;
+  const photos = item.photos ?? [];
+  const pickPhotos = () => photoInputRef.current?.click();
+  const handlePickPhotos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const targetId = item.id;
+    setPhotoBusy(true);
+    try {
+      const keys = await ingestItemPhotos(files);
+      if (keys.length) {
+        await appendItemPhotos(targetId, keys);
+        toast(keys.length > 1 ? `已添加 ${keys.length} 张照片` : '已添加照片');
+      }
+    } finally {
+      setPhotoBusy(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+  };
+  const handleRemovePhoto = (key: string) => {
+    const targetId = item.id;
+    const prev = [...photos];
+    void removeItemPhoto(targetId, key).then(() => {
+      toast('已移除照片', {
+        label: '撤销',
+        onClick: () => void appendItemPhotos(targetId, prev.filter((k) => k === key)),
+      });
+    });
+  };
   const copyPlace = (pl: Place) => void copyWithToast(placeCopyText(pl));
   const hasBooking = !!item.bookingRef || docs.length > 0 || item.type === 'flight' || item.type === 'lodging';
   const metaRows = Object.entries(item.meta ?? {});
@@ -158,21 +194,70 @@ export default function ItemPage() {
         )
       }
     >
-      <span className={p.tag}>
-        <Icon name={itemIcon(item)} size="sm" />
-        {item.type === 'meal' && item.meal ? `${TYPE_LABEL.meal}${SEP}${MEAL_LABEL[item.meal]}` : TYPE_LABEL[item.type]}
-      </span>
-      <h1 className={p.h1}>{item.title}</h1>
-      <div className={p.editLink}>
-        <Button variant="link" chevron={false} icon="Pencil" onClick={() => nav(`/item/${item.id}/edit`)}>
-          编辑这一项
-        </Button>
+      <div className={p.itemTopRow}>
+        <div className={p.itemTags}>
+          <span className={p.tag}>
+            <Icon name={itemIcon(item)} size="sm" />
+            {item.type === 'meal' && item.meal ? `${TYPE_LABEL.meal}${SEP}${MEAL_LABEL[item.meal]}` : TYPE_LABEL[item.type]}
+          </span>
+          {item.fixed && <span className={p.tag}>固定时间</span>}
+        </div>
+        <div className={p.itemTopActions}>
+          <button
+            type="button"
+            className={p.topPhotoBtn}
+            aria-label="添加照片"
+            disabled={photoBusy}
+            onClick={pickPhotos}
+          >
+            <Icon name="Camera" size="xs" />
+            <span>{photoBusy ? '处理中…' : photos.length ? `${photos.length}` : '照片'}</span>
+          </button>
+          <button
+            type="button"
+            className={p.topEditBtn}
+            aria-label="编辑这一项"
+            onClick={() => nav(`/item/${item.id}/edit`)}
+          >
+            <Icon name="Pencil" size="xs" />
+          </button>
+        </div>
       </div>
-      {item.fixed && <span className={p.tag}>固定时间</span>}
-      <div className={p.metaRow}>
-        <span>{dateLine}</span>
+
+      <h1 className={p.h1}>{item.title}</h1>
+
+      <div className={p.timeBar}>
+        <div className={p.timeBadge}>
+          <span className={p.timeDate}>
+            <Icon name="CalendarDays" size="chip" color="var(--color-accent)" />
+            {fmtMonthDay(day.date)}
+          </span>
+          {prettyTime && (
+            <>
+              <span className={p.timeSep} aria-hidden />
+              <span className={p.timeClock}>{prettyTime}</span>
+            </>
+          )}
+          {tzLabel && <span className={p.timeTz}>{tzLabel}</span>}
+        </div>
         <StatusChip variant={chip.variant}>{chip.label}</StatusChip>
       </div>
+
+      <ItemPhotoGallery
+        photos={photos}
+        title={item.title}
+        busy={photoBusy}
+        onAdd={pickPhotos}
+        onRemove={handleRemovePhoto}
+      />
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept={PHOTO_ACCEPT}
+        multiple
+        hidden
+        onChange={(e) => void handlePickPhotos(e.target.files)}
+      />
 
       {item.place && (
         <LocationCard name={item.place.name} lines={placeLines(item.place, [day.city, td.trip.destination].filter(Boolean).join(SEP))} onCopy={() => copyPlace(item.place!)} />
@@ -325,6 +410,7 @@ export default function ItemPage() {
         onClose={() => setMenu(false)}
         items={[
           { label: '编辑这一项', onClick: () => nav(`/item/${item.id}/edit`) },
+          { label: '添加照片', onClick: pickPhotos },
           { label: '改为待完成', onClick: () => set('todo') },
           { label: '复制全部文字', onClick: () => void copyWithToast(allText(item, dateLine)) },
           { label: '记一笔花费', onClick: () => nav(`/trip/${td.trip.id}/ledger?add=1&item=${encodeURIComponent(item.key)}`) },

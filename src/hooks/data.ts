@@ -99,8 +99,18 @@ export function statusOf(td: TripData, key: string): ItemStatus {
   return td.states.get(key) ?? 'todo';
 }
 
-export function useBlobUrl(key: string | undefined): string | undefined {
-  const blob = useLiveQuery(async () => (key ? (await db.blobs.get(key))?.blob ?? null : null), [key]);
+export function useBlobUrl(key: string | undefined, preferThumb = false): string | undefined {
+  const blob = useLiveQuery(
+    async () => {
+      if (!key) return null;
+      if (preferThumb) {
+        const t = await db.blobs.get(`${key}#thumb`);
+        if (t?.blob) return t.blob;
+      }
+      return (await db.blobs.get(key))?.blob ?? null;
+    },
+    [key, preferThumb],
+  );
   const url = useMemo(() => (blob ? URL.createObjectURL(blob) : undefined), [blob]);
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);

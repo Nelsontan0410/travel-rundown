@@ -15,6 +15,7 @@ import type { Guide, Highlight } from '../domain/guide';
 import type { FoodEntry } from '../domain/food';
 import { isLinkDoc, LINK_MIME } from '../domain/bookings';
 import { tripToMd } from '../importer/serialize';
+import { photoBlobKey, sha256Hex, thumbKeyOf } from '../lib/photo';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_TRANSLATE,
@@ -92,6 +93,7 @@ export async function saveImport(
     // 这样同步时能认出「是同一项改了」而不是「删了一项又加了一项」
     const oldIdByKey = new Map<string, string>();
     const oldBudgetByKey = new Map<string, number>();
+    const oldPhotosByKey = new Map<string, string[]>();
     const oldDayIdByIndex = new Map<number, string>();
     if (existing) {
       const oldDays = await db.days.where('tripId').equals(tripId).toArray();
@@ -101,6 +103,7 @@ export async function saveImport(
       for (const it of oldItems) {
         oldIdByKey.set(it.key, it.id);
         if (it.budget !== undefined) oldBudgetByKey.set(it.key, it.budget);
+        if (it.photos?.length) oldPhotosByKey.set(it.key, it.photos);
       }
       await db.items.bulkDelete(oldItems.map((i) => i.id));
     }
@@ -123,7 +126,15 @@ export async function saveImport(
       for (const it of d.items) {
         // 2026-10-22：导入的行程没写这一项的预算时，沿用本机原来的（例如之前用 AI 补的分项预算），不会因重新导入而丢
         const keptBudget = it.budget ?? oldBudgetByKey.get(it.key) ?? oldBudgetByKey.get(renamedFrom.get(it.key) ?? '');
-        items.push({ ...it, ...(keptBudget !== undefined ? { budget: keptBudget } : {}), id: idFor(it.key), tripId, dayId });
+        const keptPhotos = oldPhotosByKey.get(it.key) ?? oldPhotosByKey.get(renamedFrom.get(it.key) ?? '');
+        items.push({
+          ...it,
+          ...(keptBudget !== undefined ? { budget: keptBudget } : {}),
+          ...(keptPhotos?.length ? { photos: keptPhotos } : {}),
+          id: idFor(it.key),
+          tripId,
+          dayId,
+        });
       }
     }
     await db.trips.put(trip);
@@ -177,7 +188,7 @@ export async function loadDiffOld(tripId: string): Promise<DiffOldItem[]> {
     ...importContent(i),
     placeName: i.place?.name,
     date: dateOf.get(i.dayId) ?? '',
-    hasUserData: withState.has(i.key) || withDoc.has(i.key),
+    hasUserData: withState.has(i.key) || withDoc.has(i.key) || !!i.photos?.length,
   }));
 }
 
@@ -490,6 +501,7 @@ async function blobKeysUsedByOthers(tripId: string): Promise<Set<string>> {
   for (const h of await db.highlights.toArray()) if (h.tripId !== tripId) add(h.photoKey);
   for (const g of await db.guides.toArray()) if (g.tripId !== tripId) for (const d of Object.values(g.days ?? {})) add(d.photoKey);
   for (const f of await db.foodEntries.toArray()) if (f.tripId !== tripId) add(f.photoKey);
+  for (const it of await db.items.toArray()) if (it.tripId !== tripId) for (const k of it.photos ?? []) add(k);
   return used;
 }
 
@@ -519,8 +531,10 @@ export async function deleteTrip(tripId: string): Promise<void> {
       await dropBlobs(fk);
       await db.foodEntries.bulkDelete(fs.map((f) => f.id));
     }
+    const items = await db.items.where('tripId').equals(tripId).toArray();
+    const itemPhotos = items.flatMap((it) => (it.photos ?? []).flatMap((k) => [k, `${k}#thumb`]));
     const docs = await db.docs.where('tripId').equals(tripId).toArray();
-    await dropBlobs([...docs.map((d) => d.blobKey), ...(trip?.coverBlobKey ? [trip.coverBlobKey] : []), flightBackgroundKey(tripId, 'origin'), flightBackgroundKey(tripId, 'destination')]);
+    await dropBlobs([...docs.map((d) => d.blobKey), ...itemPhotos, ...(trip?.coverBlobKey ? [trip.coverBlobKey] : []), flightBackgroundKey(tripId, 'origin'), flightBackgroundKey(tripId, 'destination')]);
     await db.docs.bulkDelete(docs.map((d) => d.id));
     await db.days.where('tripId').equals(tripId).delete();
     await db.items.where('tripId').equals(tripId).delete();
@@ -627,13 +641,16 @@ async function tripBlobKeys(tripId: string): Promise<{ keys: string[]; missing: 
   const garments = await tripGarments(tripId);
   const flightPhotos = (await db.blobs.bulkGet([flightBackgroundKey(tripId, 'origin'), flightBackgroundKey(tripId, 'destination')])).filter((b): b is BlobRecord => !!b);
   const wanted = [
-    ...flightPhotos.map(b => b.key),
-    ...docs.filter((d) => !isLinkDoc(d)).map((d) => d.blobKey),
-    ...(trip?.coverBlobKey ? [trip.coverBlobKey] : []),
-    ...garments.flatMap((g) => (g.photoBlobKey ? [g.photoBlobKey] : [])),
-    ...(await db.highlights.where('tripId').equals(tripId).toArray()).flatMap((h) => (h.photoKey ? [h.photoKey] : [])),
-    ...Object.values((await db.guides.get(tripId))?.days ?? {}).flatMap((d) => (d.photoKey ? [d.photoKey] : [])),
-    ...(await db.foodEntries.where('tripId').equals(tripId).toArray()).flatMap((f) => (f.photoKey ? [f.photoKey, `${f.photoKey}#thumb`] : [])),
+    ...new Set([
+      ...flightPhotos.map(b => b.key),
+      ...docs.filter((d) => !isLinkDoc(d)).map((d) => d.blobKey),
+      ...(trip?.coverBlobKey ? [trip.coverBlobKey] : []),
+      ...garments.flatMap((g) => (g.photoBlobKey ? [g.photoBlobKey] : [])),
+      ...(await db.highlights.where('tripId').equals(tripId).toArray()).flatMap((h) => (h.photoKey ? [h.photoKey] : [])),
+      ...Object.values((await db.guides.get(tripId))?.days ?? {}).flatMap((d) => (d.photoKey ? [d.photoKey] : [])),
+      ...(await db.foodEntries.where('tripId').equals(tripId).toArray()).flatMap((f) => (f.photoKey ? [f.photoKey, `${f.photoKey}#thumb`] : [])),
+      ...(await db.items.where('tripId').equals(tripId).toArray()).flatMap((it) => (it.photos ?? []).flatMap((k) => [k, `${k}#thumb`])),
+    ]),
   ];
   const present = wanted.length ? ((await db.blobs.where('key').anyOf(wanted).primaryKeys()) as string[]) : [];
   return { keys: present, missing: wanted.length - present.length };
@@ -859,7 +876,7 @@ export type ItemPatch = Partial<
   Pick<
     Item,
     | 'type' | 'title' | 'start' | 'end' | 'endDayOffset' | 'timeNote' | 'place' | 'toPlace' | 'bookingRef' | 'bookingStatus'
-    | 'note' | 'alt' | 'fixed' | 'flight' | 'lodging' | 'transit' | 'meal' | 'mustDo' | 'navUrl' | 'meta' | 'budget'
+    | 'note' | 'alt' | 'fixed' | 'flight' | 'lodging' | 'transit' | 'meal' | 'mustDo' | 'navUrl' | 'meta' | 'budget' | 'photos'
   >
 > & { dayId?: string };
 
@@ -894,12 +911,41 @@ function cleanItem(it: Item): Item {
   if (x.type !== 'meal') delete x.meal;
   if (x.type !== 'spot' && x.type !== 'meal') delete x.mustDo;
   if (x.mustDo) x.mustDo = x.mustDo.map((s) => s.trim()).filter(Boolean);
+  if (x.photos) {
+    x.photos = [...new Set(x.photos.map((s) => s.trim()).filter(Boolean))];
+    if (!x.photos.length) delete x.photos;
+  }
   if (!x.end) delete x.endDayOffset;
   if (x.start) delete x.timeNote;
   if (!x.fixed) delete x.fixed;
   if (x.meta && !Object.keys(x.meta).length) delete x.meta;
   for (const k of Object.keys(x) as (keyof Item)[]) if (x[k] === undefined) delete x[k];
   return x;
+}
+
+/** 把处理好的行程项照片按内容指纹存进本机 blobs（含缩略图），返回 cloud:<sha256> 键 */
+export async function saveItemPhoto(blob: Blob, thumb?: Blob): Promise<string> {
+  const hash = await sha256Hex(blob);
+  const key = photoBlobKey(hash);
+  await db.transaction('rw', db.blobs, async () => {
+    await db.blobs.put({ key, blob });
+    if (thumb) await db.blobs.put({ key: thumbKeyOf(key), blob: thumb });
+  });
+  requestPersist();
+  return key;
+}
+
+export async function appendItemPhotos(itemId: string, keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  const it = await db.items.get(itemId);
+  if (!it) return;
+  await updateItem(itemId, { photos: [...(it.photos ?? []), ...keys] });
+}
+
+export async function removeItemPhoto(itemId: string, key: string): Promise<void> {
+  const it = await db.items.get(itemId);
+  if (!it) return;
+  await updateItem(itemId, { photos: (it.photos ?? []).filter((k) => k !== key) });
 }
 
 /** 重排某天的 order（0..n），按当前 order 排 */

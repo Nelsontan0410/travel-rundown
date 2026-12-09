@@ -29,7 +29,7 @@ const STATUS: Record<CloudSuggestion['status'], { label: string; v: 'success' | 
 
 export function brief(it: Item | undefined): string {
   if (!it) return '（没有这一项）';
-  return [fmtTimeRange(it.start, it.end, it.endDayOffset), it.title, it.place?.localName ?? it.place?.name, it.note].filter(Boolean).join(' · ');
+  return [fmtTimeRange(it.start, it.end, it.endDayOffset), it.title, it.place?.localName ?? it.place?.name, it.note, it.photos?.length ? `${it.photos.length} 张照片` : ''].filter(Boolean).join(' · ');
 }
 const when = (iso: string) => new Date(iso).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 

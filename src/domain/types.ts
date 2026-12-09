@@ -100,6 +100,8 @@ export interface Item {
   mustDo?: string[];
   /** 2026-10-22：这一项的预估花费，单位「分」（MYR × 100），全部同行人合计；0 = 免费。实际花费仍在账本里记，用 Expense.itemKey 对应 */
   budget?: number;
+  /** 2026-12-09：行程项参考/实拍照片，存本机 blobs 的键（cloud:<sha256>），随版本和同伴建议同步 */
+  photos?: string[];
 }
 
 export interface FlightInfo {

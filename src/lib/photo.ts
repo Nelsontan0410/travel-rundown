@@ -81,3 +81,12 @@ export function storageErrorText(e: unknown): string | undefined {
   if (names.some((n) => n === 'QuotaExceededError')) return '这台设备的存储空间不够了，删掉一些照片或旧旅程再试';
   return undefined;
 }
+
+/** 文件内容的 SHA-256 十六进制指纹（本机照片键与云端同步共用） */
+export async function sha256Hex(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  const d = await crypto.subtle.digest('SHA-256', buf);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export const photoBlobKey = (hash: string) => `cloud:${hash}`;

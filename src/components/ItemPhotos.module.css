@@ -1,0 +1,304 @@
+/* 行程详情页的多图相册与全屏查看器。全部颜色、圆角、阴影均取自 tokens.css */
+.gallery {
+  margin-top: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+/* 单张照片：手帐相纸边框 + 轻柔投影，不占满整屏高 */
+.singleWrap {
+  position: relative;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-snap-paper);
+  border: var(--border-w) solid var(--color-border);
+  box-shadow: var(--shadow-photo);
+}
+
+.singleBtn {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  max-height: 224px;
+  border-radius: calc(var(--radius-md) - var(--space-1));
+  overflow: hidden;
+  background: var(--color-surface-muted);
+}
+
+.img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-3);
+  background: var(--color-surface-muted);
+}
+
+.cornerAdd {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--color-text);
+  background: var(--color-fade);
+  border: var(--border-w) solid var(--color-border);
+  box-shadow: var(--shadow-raised);
+  backdrop-filter: blur(4px);
+}
+.cornerAdd::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+/* 多张照片：横滑相册，露出下一张边缘提示可滑动 */
+.strip {
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--page-x);
+  margin: 0 calc(-1 * var(--page-x));
+  padding: var(--space-1) var(--page-x) var(--space-2);
+}
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.slide {
+  position: relative;
+  flex: 0 0 74%;
+  max-width: 272px;
+  scroll-snap-align: start;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-snap-paper);
+  border: var(--border-w) solid var(--color-border);
+  box-shadow: var(--shadow-photo);
+}
+
+.slideBtn {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: calc(var(--radius-md) - var(--space-1));
+  overflow: hidden;
+  background: var(--color-surface-muted);
+}
+
+.countBadge {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-on-photo);
+  background: var(--scrim);
+  text-shadow: var(--text-on-photo);
+  pointer-events: none;
+}
+
+.addSlide {
+  flex: 0 0 108px;
+  scroll-snap-align: start;
+  border-radius: var(--radius-md);
+  border: var(--border-w) dashed var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  padding: var(--space-3);
+  transition: background var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+.addSlide:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+/* 全屏查看器 */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--color-leather-dark) 94%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--color-on-leather);
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+
+.viewerBar {
+  height: var(--h-header);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-2) 0 var(--page-x);
+  flex-shrink: 0;
+}
+
+.viewerIndex {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-on-leather-hi);
+}
+
+.viewerTools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.viewerIconBtn {
+  width: var(--size-hit);
+  height: var(--size-hit);
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-on-leather);
+  transition: background var(--duration) var(--ease);
+}
+.viewerIconBtn:hover {
+  background: color-mix(in srgb, var(--color-on-leather) 14%, transparent);
+}
+
+.viewerStage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--page-x) var(--space-4);
+}
+
+.viewerImg {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-overlay);
+}
+
+.navArrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--size-hit);
+  height: var(--size-hit);
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--color-leather-dark) 75%, transparent);
+  border: var(--border-w) solid color-mix(in srgb, var(--color-on-leather) 24%, transparent);
+  color: var(--color-on-leather-hi);
+}
+.navPrev {
+  left: var(--space-3);
+}
+.navNext {
+  right: var(--space-3);
+}
+
+/* 编辑页里的缩略图管理栏 */
+.editorGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.editorTile {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-muted);
+  box-shadow: var(--shadow-raised);
+}
+
+.editorBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  padding: 2px;
+  background: var(--scrim);
+}
+
+.editorMiniBtn {
+  width: 28px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-on-photo);
+}
+.editorMiniBtn:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+.editorAdd {
+  width: 92px;
+  height: 92px;
+  border-radius: var(--radius-sm);
+  border: var(--border-w) dashed var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-2);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+.editorAdd:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+@media (min-width: 768px) {
+  .singleBtn {
+    max-height: 268px;
+  }
+  .strip {
+    margin: 0;
+    padding-inline: 0;
+  }
+  .slide {
+    flex: 0 0 240px;
+  }
+}

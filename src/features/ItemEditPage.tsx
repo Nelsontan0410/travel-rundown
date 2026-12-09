@@ -8,6 +8,7 @@ import { TripThemeScope } from '../components/TripTheme';
 import { Screen, BackHeader, Dialog } from '../components/Layout';
 import { Button, FilterChips, SectionTitle } from '../components/Basics';
 import { Field, SwitchRow, TextInput } from '../components/Form';
+import { ItemPhotoEditor } from '../components/ItemPhotos';
 import { db } from '../db/schema';
 import { addItem, deleteItem, moveItem, updateItem, type ItemPatch } from '../db/repo';
 import { useTripData } from '../hooks/data';
@@ -57,6 +58,7 @@ interface Form {
   note: string;
   navUrl: string;
   meta: [string, string][];
+  photos: string[];
 }
 
 function toForm(it: Partial<Item>, dayId: string): Form {
@@ -93,6 +95,7 @@ function toForm(it: Partial<Item>, dayId: string): Form {
     note: it.note ?? '',
     navUrl: it.navUrl ?? '',
     meta: Object.entries(it.meta ?? {}),
+    photos: [...(it.photos ?? [])],
   };
 }
 
@@ -121,6 +124,7 @@ function toPatch(f: Form): ItemPatch & { type: ItemType; title: string } {
     note: u(f.note),
     navUrl: u(f.navUrl),
     meta: Object.fromEntries(f.meta.filter(([k, v]) => k.trim() && v.trim()).map(([k, v]) => [k.trim(), v.trim()])),
+    photos: f.photos,
   };
 }
 
@@ -271,6 +275,9 @@ export default function ItemEditPage() {
               <textarea className={p.textarea} rows={4} value={f.mustDo} onChange={(e) => set('mustDo', e.target.value)} />
             </Field>
           )}
+          <Field label="参考照片" hint="支持多张照片，发布更新或提交修改时会同步给同伴">
+            <ItemPhotoEditor photos={f.photos} onChange={(photos) => set('photos', photos)} />
+          </Field>
 
           <SectionTitle>预订</SectionTitle>
           {text('bookingRef', '预订编号')}
@@ -290,10 +297,10 @@ export default function ItemEditPage() {
           {f.meta.map(([k, v], i) => (
             <div key={i} className={p.editRow}>
               <Field label="名称">
-                <TextInput value={k} onChange={(e) => set('meta', f.meta.map((m, j) => (j === i ? [e.target.value, m[1]] : m)))} />
+                <TextInput value={k} onChange={(e) => set('meta', f.meta.map((m, j): [string, string] => (j === i ? [e.target.value, m[1]] : m)))} />
               </Field>
               <Field label="内容">
-                <TextInput value={v} onChange={(e) => set('meta', f.meta.map((m, j) => (j === i ? [m[0], e.target.value] : m)))} />
+                <TextInput value={v} onChange={(e) => set('meta', f.meta.map((m, j): [string, string] => (j === i ? [m[0], e.target.value] : m)))} />
               </Field>
             </div>
           ))}

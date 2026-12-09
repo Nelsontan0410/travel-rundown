@@ -269,10 +269,6 @@ export function typeInfo(item: Item): { title: string; rows: [string, string][] 
     add('路线', route);
     return rows.length ? { title: '交通信息', rows } : null;
   }
-  if (item.type === 'meal') {
-    add('餐别', item.meal && MEAL_LABEL[item.meal]);
-    return rows.length ? { title: '餐饮信息', rows } : null;
-  }
   return null;
 }
 

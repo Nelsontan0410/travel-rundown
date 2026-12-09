@@ -115,7 +115,7 @@ export async function submitSuggestion(tripId: string, note: string, itemIds: st
   let pick = all.filter((c) => itemIds.includes(c.itemId));
   if (!pick.length) throw new Error('请至少选一处修改');
   const be0 = await backend();
-  if (pick.some(isEntity)) pick = await withRealFiles(tripId, pick, (await be0.ensureSession()).userId);
+  if (pick.some((c) => isEntity(c) || !!c.item?.photos?.length)) pick = await withRealFiles(tripId, pick, (await be0.ensureSession()).userId);
   const trip = await db.trips.get(tripId);
   const summary: PublishSummary = {
     added: pick.filter((c) => c.op === 'add').length,
@@ -128,7 +128,7 @@ export async function submitSuggestion(tripId: string, note: string, itemIds: st
 }
 
 /**
- * 提交前：行程项以外的内容换成真正的内容哈希，并把主用户版本里没有的文件上传到 <旅程>/s/<自己>/<哈希>。
+ * 提交前：行程项以外的内容换成真正的内容哈希，并把主用户版本里没有的文件（含行程项照片）上传到 <旅程>/s/<自己>/<哈希>。
  * 主用户版本里已经有的文件不重复上传（主用户本来就读得到）。
  */
 async function withRealFiles(tripId: string, pick: SuggestionChange[], userId: string): Promise<SuggestionChange[]> {
@@ -137,11 +137,29 @@ async function withRealFiles(tripId: string, pick: SuggestionChange[], userId: s
   const ents = new Map(sharedEntities(snapshot).map((e) => [changeId(e.kind, e.id), e]));
   const keyOf = new Map<string, string>();
   for (const [k, h] of files) if (!keyOf.has(h)) keyOf.set(h, k);
-  const known = new Set(sharedEntities(base?.snapshot).flatMap((e) => e.files.map((f) => f.hash)));
+  const known = new Set([
+    ...sharedEntities(base?.snapshot).flatMap((e) => e.files.map((f) => f.hash)),
+    ...(base?.snapshot.items ?? []).flatMap((it) => (it.photos ?? []).filter((k) => k.startsWith('cloud:')).map((k) => k.slice(6))),
+  ]);
   const be = await backend();
   const out: SuggestionChange[] = [];
   for (const c of pick) {
-    if (!isEntity(c) || c.op === 'remove') {
+    if (!isEntity(c)) {
+      if (c.op !== 'remove' && c.item?.photos?.length) {
+        for (const k of c.item.photos) {
+          if (!k.startsWith('cloud:')) continue;
+          const hash = k.slice(6);
+          if (known.has(hash)) continue;
+          const rec = await db.blobs.get(k);
+          if (!rec) throw new Error(`「${c.title}」的照片在这台手机上找不到，没法提交`);
+          await be.upload(suggestFilePath(tripId, userId, hash), rec.blob);
+          known.add(hash);
+        }
+      }
+      out.push(c);
+      continue;
+    }
+    if (c.op === 'remove') {
       out.push(c);
       continue;
     }
@@ -153,6 +171,7 @@ async function withRealFiles(tripId: string, pick: SuggestionChange[], userId: s
       const rec = k ? await db.blobs.get(k) : undefined;
       if (!rec) throw new Error(`「${c.title}」的文件在这台手机上找不到，没法提交`);
       await be.upload(suggestFilePath(tripId, userId, f.hash), rec.blob);
+      known.add(f.hash);
     }
     out.push({ ...c, data: e.data, files: e.files, text: describeData(e.kind, e.data) });
   }
@@ -324,6 +343,12 @@ export async function revertLocal(tripId: string, itemId: string): Promise<void>
     if (cur) await deleteItem(itemId);
     return;
   }
+  if (o.photos?.length) {
+    await ensureFiles(
+      tripId,
+      o.photos.filter((k) => k.startsWith('cloud:')).map((k) => ({ key: k, hash: k.slice(6), mime: 'image/jpeg' })),
+    );
+  }
   const days = await db.days.where('tripId').equals(tripId).toArray();
   const idx = base.snapshot.days.find((d) => d.id === o.dayId)?.index;
   const day = days.find((d) => d.index === idx) ?? days[0];
@@ -393,7 +418,16 @@ export async function decide(tripId: string, sg: CloudSuggestion, decisions: Rec
   let rejected = 0;
   // 先把接受的那些附带的文件都下载好（下载失败就整个不处理，保持原样）
   const accept = sg.changes.filter((c) => decisions[c.itemId] === 'accept');
-  for (const c of accept) if (isEntity(c) && c.op !== 'remove') await ensureFiles(tripId, filesFor(c.kind, c.data), sg.authorId);
+  for (const c of accept) {
+    if (isEntity(c) && c.op !== 'remove') await ensureFiles(tripId, filesFor(c.kind, c.data), sg.authorId);
+    else if (!isEntity(c) && c.op !== 'remove' && c.item?.photos?.length) {
+      await ensureFiles(
+        tripId,
+        c.item.photos.filter((k) => k.startsWith('cloud:')).map((k) => ({ key: k, hash: k.slice(6), mime: 'image/jpeg' })),
+        sg.authorId,
+      );
+    }
+  }
   // 旅程资料（可能改出发日期，会重算 key）先处理，再处理每一项、资料、亮点、美食
   const ordered = [...sg.changes].sort((a, b) => (isEntity(a) && a.kind === 'trip' ? -1 : 0) - (isEntity(b) && b.kind === 'trip' ? -1 : 0));
   for (const c of ordered) {
