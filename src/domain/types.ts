@@ -111,8 +111,14 @@ export type ItemPhotoSize = 'sm' | 'md' | 'full';
 export interface ItemPhotoLayout {
   pos?: ItemPhotoPos;
   size?: ItemPhotoSize;
-  /** 显示宽度百分比 50–100，默认 100 */
+  /** 显示宽度百分比 25–100，默认 100 */
   scale?: number;
+  /** 自由拖拽模式：true 时按 (x, y) 绝对定位在详情页画布内 */
+  free?: boolean;
+  /** 自由模式横坐标：相对画布宽度的百分比 0–75 */
+  x?: number;
+  /** 自由模式纵坐标：相对画布顶部的像素偏移 ≥ 0 */
+  y?: number;
 }
 
 export interface FlightInfo {

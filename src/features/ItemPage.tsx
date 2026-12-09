@@ -83,7 +83,9 @@ export default function ItemPage() {
   const [show, setShow] = useState(false);
   const [addrOpen, setAddrOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [freeBottom, setFreeBottom] = useState(0);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   // 防连点：刚跳到下一项的瞬间，按钮在同一位置，第二下不能把下一项也标掉
   const lockUntil = useRef(0);
 
@@ -171,7 +173,8 @@ export default function ItemPage() {
   const toggleCheck = (t: string) =>
     void setItemChecked(td.trip.id, item.key, checked.includes(t) ? checked.filter((x) => x !== t) : [...checked, t]);
   const openTranslate = () => openExternal(translateUrl(td.trip.translate.to));
-  const photoPos = item.photoLayout?.pos ?? 'top';
+  const isFreePhoto = !!item.photoLayout?.free;
+  const photoPos = isFreePhoto ? 'top' : (item.photoLayout?.pos ?? 'top');
   const hasMustDo = !!item.mustDo?.length;
   const handleLayoutChange = (next: ItemPhotoLayout) => void updateItem(item.id, { photoLayout: next });
   const renderPhotoGallery = (spaced = false) => (
@@ -180,11 +183,12 @@ export default function ItemPage() {
       title={item.title}
       busy={photoBusy}
       layout={item.photoLayout}
-      hasMustDo={hasMustDo}
       spaced={spaced}
+      canvasRef={canvasRef}
       onAdd={pickPhotos}
       onRemove={handleRemovePhoto}
       onLayoutChange={handleLayoutChange}
+      onFreeBottomChange={setFreeBottom}
     />
   );
 
@@ -231,6 +235,7 @@ export default function ItemPage() {
         )
       }
     >
+      <div ref={canvasRef} className={p.itemCanvas} style={freeBottom ? { minHeight: `${freeBottom}px` } : undefined}>
       <div className={p.itemTopRow}>
         <div className={p.itemTags}>
           <span className={p.tag}>
@@ -428,6 +433,7 @@ export default function ItemPage() {
       )}
 
       {photoPos === 'bottom' && renderPhotoGallery(true)}
+      </div>
 
       <Menu
         open={menu}

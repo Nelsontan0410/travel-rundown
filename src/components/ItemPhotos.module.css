@@ -1,13 +1,22 @@
-/* 行程详情页的多图相册、排版调整条与全屏查看器。全部颜色、圆角、阴影均取自 tokens.css */
+/* 行程详情页的多图相册、自由拖拽缩放排版与全屏查看器。全部颜色、圆角、阴影均取自 tokens.css */
 .gallery {
+  position: relative;
   margin-top: var(--space-1);
   margin-bottom: var(--space-3);
 }
 .gallerySpaced {
   margin-top: var(--space-4);
 }
+.galleryFree {
+  position: absolute;
+  margin: 0;
+  z-index: 10;
+}
+.galleryEditing {
+  z-index: 14;
+}
 
-/* 单张照片：手帐相纸边框 + 轻柔投影，支持自由调整宽度与比例 */
+/* 单张照片：手帐相纸边框 + 轻柔投影，支持自由拖拽与缩放 */
 .singleWrap {
   position: relative;
   margin-inline: auto;
@@ -16,7 +25,62 @@
   background: var(--color-snap-paper);
   border: var(--border-w) solid var(--color-border);
   box-shadow: var(--shadow-photo);
-  transition: width var(--duration) var(--ease);
+}
+.galleryFree .singleWrap {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.editingFrame {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 2px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.draggingFrame {
+  cursor: grabbing;
+  box-shadow: var(--shadow-overlay);
+}
+
+.dragBadge {
+  position: absolute;
+  left: var(--space-2);
+  top: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-on-leather-hi);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  pointer-events: none;
+  box-shadow: var(--shadow-raised);
+}
+
+/* 右下角自由缩放手柄（设计图风格） */
+.resizeHandle {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  border: 2px solid var(--color-snap-paper);
+  color: var(--color-on-leather-hi);
+  box-shadow: var(--shadow-raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 4;
+}
+.resizeHandle::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
 }
 
 .singleBtn {
@@ -25,6 +89,10 @@
   border-radius: calc(var(--radius-md) - var(--space-1));
   overflow: hidden;
   background: var(--color-surface-muted);
+}
+.editingFrame .singleBtn,
+.editingFrame .slideBtn {
+  pointer-events: none;
 }
 .singleSm {
   aspect-ratio: 16 / 9;
@@ -44,12 +112,14 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  pointer-events: none;
 }
 .imgFull {
   width: 100%;
   height: auto;
   object-fit: contain;
   display: block;
+  pointer-events: none;
 }
 
 .placeholder {
@@ -105,7 +175,11 @@
   justify-content: center;
 }
 
-/* 多张照片：横滑相册，露出下一张边缘提示可滑动 */
+/* 多张照片：横滑相册 */
+.multiWrap {
+  position: relative;
+  border-radius: var(--radius-md);
+}
 .stripHead {
   display: flex;
   align-items: center;
@@ -124,6 +198,10 @@
   margin: 0 calc(-1 * var(--page-x));
   padding: var(--space-1) var(--page-x) var(--space-2);
 }
+.galleryFree .strip {
+  margin: 0;
+  padding: var(--space-1);
+}
 .strip::-webkit-scrollbar {
   display: none;
 }
@@ -138,6 +216,10 @@
   background: var(--color-snap-paper);
   border: var(--border-w) solid var(--color-border);
   box-shadow: var(--shadow-photo);
+}
+.galleryFree .slide {
+  flex: 0 0 84%;
+  max-width: none;
 }
 
 .slideBtn {
@@ -196,31 +278,38 @@
   background: var(--color-surface);
 }
 
-/* 内联图片排版调整条（位置 / 比例 / 大小） */
+/* 浮动排版工具条（比例 + 还原 + 完成） */
 .layoutPanel {
-  margin-top: var(--space-2);
-  padding: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   background-color: var(--color-surface);
   background-image: var(--tex-paper), var(--grad-paper);
-  border: var(--border-w) solid var(--color-border);
-  box-shadow: var(--shadow-card);
+  border: var(--border-w) solid var(--color-accent);
+  box-shadow: var(--shadow-overlay);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 224px;
+}
+
+.layoutHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.layoutHint {
+  font-size: var(--fs-caption);
+  color: var(--color-text-2);
+  font-weight: 500;
 }
 
 .layoutRow {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.layoutLabel {
-  flex: 0 0 36px;
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  color: var(--color-text-2);
 }
 
 .segGroup {
@@ -231,7 +320,7 @@
 }
 
 .segBtn {
-  height: 32px;
+  height: 30px;
   border-radius: var(--radius-sm);
   border: var(--border-w) solid var(--color-border);
   background: var(--color-surface-subtle);
@@ -248,36 +337,33 @@
   color: var(--color-on-leather-hi);
 }
 
-.sliderWrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.slider {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--color-primary);
-  height: 28px;
-}
-
-.sliderVal {
-  flex: 0 0 38px;
-  text-align: right;
+.scaleChip {
   font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--color-accent-text);
+  margin-right: auto;
+}
+
+.resetBtn {
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface-subtle);
   color: var(--color-text-2);
+  font-size: var(--fs-caption);
+  font-weight: 600;
 }
 
 .doneBtn {
   height: 30px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
-  border: var(--border-w) solid var(--color-border);
-  background: var(--grad-btn-cream);
-  color: var(--color-primary);
+  border: var(--border-w) solid var(--color-leather-edge);
+  background-color: var(--color-leather);
+  background-image: var(--tex-leather), var(--grad-btn-primary);
+  color: var(--color-on-leather-hi);
   font-size: var(--fs-caption);
   font-weight: 600;
   flex-shrink: 0;

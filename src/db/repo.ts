@@ -926,8 +926,16 @@ function cleanItem(it: Item): Item {
     if (x.photoLayout.pos && x.photoLayout.pos !== 'top') l.pos = x.photoLayout.pos;
     if (x.photoLayout.size && x.photoLayout.size !== 'md') l.size = x.photoLayout.size;
     if (typeof x.photoLayout.scale === 'number' && Number.isFinite(x.photoLayout.scale)) {
-      const clamped = Math.max(50, Math.min(100, Math.round(x.photoLayout.scale)));
+      const clamped = Math.max(25, Math.min(100, Math.round(x.photoLayout.scale)));
       if (clamped !== 100) l.scale = clamped;
+    }
+    if (x.photoLayout.free) {
+      l.free = true;
+      const w = l.scale ?? 100;
+      const rawX = typeof x.photoLayout.x === 'number' && Number.isFinite(x.photoLayout.x) ? x.photoLayout.x : 0;
+      const rawY = typeof x.photoLayout.y === 'number' && Number.isFinite(x.photoLayout.y) ? x.photoLayout.y : 0;
+      l.x = Math.max(0, Math.min(Math.max(0, 100 - w), Math.round(rawX * 10) / 10));
+      l.y = Math.max(0, Math.round(rawY));
     }
     if (Object.keys(l).length) x.photoLayout = l;
     else delete x.photoLayout;
