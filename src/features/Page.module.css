@@ -163,8 +163,9 @@
 
 /* 2026-10-15 编辑行程 */
 .editForm { display: flex; flex-direction: column; gap: var(--space-3); padding-bottom: var(--space-6); max-width: 720px; }
-.editRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
-.editRow > * { min-width: 0; }
+.editForm > * { margin-top: 0; }
+.editRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+.editRow > * { min-width: 0; margin-top: 0; }
 .dayTools { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 /* 当天标题 + 两个按钮同一排；放不下时按钮换到下一行 */
 .dayHeadRow { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0 var(--space-4); }
