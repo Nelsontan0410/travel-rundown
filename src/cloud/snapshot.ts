@@ -1,10 +1,20 @@
 // 2026-10-18 同步：主用户发布的「版本」就是整份旅程的一份快照。纯函数，不碰数据库和网络。
 // 只放大家共用的内容：旅程资料（含预算）、每天、每一项、共享的证明资料和封面。
 // 完成勾选、实际记账、穿搭打包、主题都是各自的，不进快照。
-import type { Day, Doc, Item, Trip } from '../domain/types';
+import type { Day, Doc, Expense, Item, ItemState, Outfit, PackCheck, PackItem, Trip, TripTheme } from '../domain/types';
 import { sortHighlights, type Focus, type Guide, type GuideTip, type Highlight, type HighlightCategory } from '../domain/guide';
 import { sortFoods, type FoodEntry } from '../domain/food';
 import { sortSpots, sortThemes, type PhotoSpot, type PhotoTheme } from '../domain/photoSpots';
+
+/** 2026-12-26 同账号多设备同步：主用户自己的个人进度与记录（仅在同账号主用户设备间同步，同伴端忽略） */
+export interface OwnerPersonalSnapshot {
+  theme?: TripTheme;
+  itemStates: ItemState[];
+  expenses: Expense[];
+  outfits: Outfit[];
+  packItems: PackItem[];
+  packChecks: PackCheck[];
+}
 
 export interface SnapshotDoc extends Omit<Doc, 'blobKey' | 'fromCloud'> {
   /** 文件内容的 sha256（链接资料没有） */
@@ -66,6 +76,8 @@ export interface TripSnapshot {
   /** 2026-12-10 拍照打卡机位专区（主题与机位；照片键已是 cloud:<sha256>） */
   photoThemes?: PhotoTheme[];
   photoSpots?: PhotoSpot[];
+  /** 2026-12-26 主用户个人数据（仅同账号多设备自动同步，同伴套用时忽略） */
+  ownerPersonal?: OwnerPersonalSnapshot;
 }
 
 /** 比较内容时忽略：原文行号、显示顺序（别的项插进来会重新编号）、key（按规则从内容算出）、所属旅程 */
@@ -95,6 +107,21 @@ const DOC_FIELDS = ['title', 'kind', 'mime', 'itemKeys', 'lock', 'codeKind', 'ur
 export const sameDoc = (a: SnapshotDoc | undefined, b: SnapshotDoc | undefined): boolean =>
   !!a && !!b ? DOC_FIELDS.every((k) => stable(a[k]) === stable(b[k])) : a === b;
 
+export function sameOwnerPersonal(a: OwnerPersonalSnapshot | undefined, b: OwnerPersonalSnapshot | undefined): boolean {
+  const norm = (p?: OwnerPersonalSnapshot) =>
+    p
+      ? {
+          theme: p.theme,
+          itemStates: [...p.itemStates].sort((x, y) => x.itemKey.localeCompare(y.itemKey)),
+          expenses: [...p.expenses].sort((x, y) => x.id.localeCompare(y.id)),
+          outfits: [...p.outfits].sort((x, y) => x.dayIndex - y.dayIndex),
+          packItems: [...p.packItems].sort((x, y) => x.id.localeCompare(y.id)),
+          packChecks: [...p.packChecks].sort((x, y) => x.ref.localeCompare(y.ref)),
+        }
+      : { theme: undefined, itemStates: [], expenses: [], outfits: [], packItems: [], packChecks: [] };
+  return stable(norm(a)) === stable(norm(b));
+}
+
 /** 用本机资料组成一份快照。fileHashOf：本机文件 blobKey → sha256（主用户发布前先算好） */
 export function buildSnapshot(
   trip: Trip,
@@ -105,12 +132,21 @@ export function buildSnapshot(
   guideData?: { guide?: Guide; highlights: Highlight[]; mimeOf?: (blobKey: string) => string | undefined },
   food?: FoodEntry[],
   photoData?: { themes: PhotoTheme[]; spots: PhotoSpot[] },
+  ownerPersonal?: OwnerPersonalSnapshot,
 ): TripSnapshot {
   const coverHash = trip.coverBlobKey ? fileHashOf(trip.coverBlobKey) : undefined;
   const guide = guideData ? buildGuide(guideData.guide, guideData.highlights, fileHashOf, guideData.mimeOf) : undefined;
   const foods = food?.length ? buildFood(food, fileHashOf, guideData?.mimeOf) : undefined;
   const photoThemes = photoData?.themes.length ? sortThemes(photoData.themes).map((t) => ({ ...t, tripId: trip.id })) : undefined;
   const photoSpots = photoData?.spots.length ? sortSpots(photoData.spots).map((s) => ({ ...s, tripId: trip.id })) : undefined;
+  const hasPersonal =
+    ownerPersonal &&
+    (ownerPersonal.theme ||
+      ownerPersonal.itemStates.length ||
+      ownerPersonal.expenses.length ||
+      ownerPersonal.outfits.length ||
+      ownerPersonal.packItems.length ||
+      ownerPersonal.packChecks.length);
   return {
     schema: 1,
     trip: {
@@ -139,6 +175,7 @@ export function buildSnapshot(
     ...(foods ? { food: foods } : {}),
     ...(photoThemes ? { photoThemes } : {}),
     ...(photoSpots ? { photoSpots } : {}),
+    ...(hasPersonal ? { ownerPersonal } : {}),
   };
 }
 

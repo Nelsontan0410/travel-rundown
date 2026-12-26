@@ -6,7 +6,8 @@ import { db } from '../db/schema';
 import { deleteTrip } from '../db/repo';
 import { useCloud } from '../store/cloud';
 import { backend, cloudErrorText, type CloudSession } from './backend';
-import { applyUpdate, checkUpdates, enableSync } from './sync';
+import { applyUpdate, checkUpdates, currentSnapshot, enableSync, publishUpdate } from './sync';
+import { diffSnapshots, sameOwnerPersonal } from './snapshot';
 import { loadEvents, watchEvents } from './notify';
 import { toast } from '../store/ui';
 
@@ -62,7 +63,7 @@ export async function refreshCloud(): Promise<void> {
   try {
     const [updates] = await Promise.all([checkUpdates(), loadEvents()]);
     useCloud.setState({ updates, lastError: undefined });
-    void watchEvents(() => void refreshCloud());
+    void watchEvents(() => void refreshCloud().then(() => autoRestore()));
   } catch (e) {
     useCloud.setState({ lastError: cloudErrorText(e) });
   }
@@ -167,18 +168,20 @@ export async function signOutAccount(): Promise<void> {
 
 export interface RestoreResult {
   restored: string[];
+  updated?: string[];
   failed: string[];
 }
 
 /**
- * 把这个账号在云端的旅程找回到这台手机：本机还没有的旅程，下载最新发布的版本建成本机旅程。
- * 主用户的旅程找回后仍是主用户（可以继续发布）；完成勾选、实际记账、穿搭打包不上云，找不回来。
- * 本机已经有的旅程不动。
+ * 把这个账号在云端的旅程同步到这台设备：
+ * 1) 本机还没有的旅程：下载最新版本建成本机旅程。
+ * 2) 本机已有、且自己是主用户（owner）的旅程：若云端版本更新（例如在另一台设备改过），自动拉取并三方合并（保留本机未推送修改与 owner 身份）。
+ * 同伴（member）已有的旅程走原有的「有新版本」预览套用流程，这里不强行覆盖。
  */
 export async function restoreFromCloud(onProgress?: (title: string) => void): Promise<RestoreResult> {
   const be = await backend();
   const session = await be.getSession();
-  const out: RestoreResult = { restored: [], failed: [] };
+  const out: RestoreResult = { restored: [], updated: [], failed: [] };
   if (!session) return out;
   // 2026-11-18：先领取发给我邮箱的邀请，新加入的旅程下面一起下载
   if (hasAccount(session)) {
@@ -191,30 +194,35 @@ export async function restoreFromCloud(onProgress?: (title: string) => void): Pr
   const mine = await be.myTrips();
   const local = new Map((await db.trips.toArray()).map((t) => [t.id, t]));
   for (const t of mine) {
-    if (local.has(t.id)) continue;
     if (t.version <= 0) continue;
+    const existing = local.get(t.id);
+    const isNew = !existing;
+    const isNewerOwner = !!existing && t.role === 'owner' && t.version > (existing.cloud?.version ?? 0);
+    if (!isNew && !isNewerOwner) continue;
     try {
       onProgress?.(t.title);
       const v = await be.fetchVersion(t.id);
       if (!v) continue;
-      await applyUpdate(t.id, v, {}, { ownerName: t.ownerName });
-      if (t.role === 'owner') {
-        await db.trips.update(t.id, { cloud: { role: 'owner', version: v.version, ownerName: t.ownerName, syncedAt: new Date().toISOString() } });
-      }
-      out.restored.push(t.title || '未命名旅程');
+      await applyUpdate(t.id, v, {}, { ownerName: t.ownerName, role: t.role });
+      if (isNew) out.restored.push(t.title || '未命名旅程');
+      else out.updated!.push(t.title || '未命名旅程');
     } catch (e) {
-      console.warn('[cloud] 找回旅程失败', t.id, e);
+      console.warn('[cloud] 同步旅程失败', t.id, e);
       out.failed.push(t.title || '未命名旅程');
     }
   }
-  if (out.restored.length) await refreshCloud();
+  if (out.restored.length || out.updated!.length) await refreshCloud();
   return out;
 }
 
 let restoring: Promise<void> | null = null;
-/** 登录后（含 Google 回来、换手机）自动找回；失败不打扰，用户可以在「账号」里手动再找 */
+let restoreQueued = false;
+/** 登录后、切回页面或收到另一台设备的实时推送时自动拉取；并发调用会合并成一次紧随其后的拉取 */
 function autoRestore(): Promise<void> {
-  if (restoring) return restoring;
+  if (restoring) {
+    restoreQueued = true;
+    return restoring;
+  }
   restoring = (async () => {
     try {
       const be = await backend();
@@ -222,12 +230,15 @@ function autoRestore(): Promise<void> {
       if (!hasAccount(s)) return;
       const r = await restoreFromCloud();
       if (r.restored.length) toast(`已从云端找回 ${r.restored.length} 份旅程`);
+      else if (r.updated?.length) toast(`已同步最新进度：${r.updated.join('、')}`);
     } catch (e) {
-      console.warn('[cloud] 自动找回跳过', e); /* 离线等：安静跳过 */
+      console.warn('[cloud] 自动同步跳过', e); /* 离线等：安静跳过 */
     } finally {
-      setTimeout(() => {
-        restoring = null;
-      }, 30_000);
+      restoring = null;
+      if (restoreQueued) {
+        restoreQueued = false;
+        void autoRestore();
+      }
     }
   })();
   return restoring;
@@ -381,6 +392,85 @@ export async function deleteTripEverywhere(tripId: string): Promise<void> {
 /** 2026-11-18「检查邀请」按钮：领取发给我邮箱的邀请并下载 */
 export async function checkInvites(): Promise<RestoreResult> {
   const r = await restoreFromCloud();
-  if (r.restored.length) markUsed();
+  if (r.restored.length || r.updated?.length) markUsed();
   return r;
+}
+
+let autoPushing = false;
+let pushQueued = false;
+
+export interface AutoPushResult {
+  pushed: string[];
+  pulled: string[];
+  failed: string[];
+}
+
+/**
+ * 2026-12-26 同账号多设备自动双向同步：
+ * 对本机每份主用户（owner）旅程：先检查云端是否有另一台设备发的新版本（有则先拉取三方合并），
+ * 若本机相对基准版本仍有共享内容或个人进度改动，则自动发布到云端。
+ */
+export async function autoPushOwnerTrips(): Promise<AutoPushResult> {
+  const out: AutoPushResult = { pushed: [], pulled: [], failed: [] };
+  if (autoPushing) {
+    pushQueued = true;
+    return out;
+  }
+  autoPushing = true;
+  try {
+    const be = await backend();
+    const s = await be.getSession();
+    if (!hasAccount(s)) return out;
+    const owners = (await db.trips.toArray()).filter((t) => t.cloud?.role === 'owner');
+    if (!owners.length) return out;
+    const latestList = await be.latest(owners.map((t) => t.id));
+    const latestMap = new Map(latestList.map((x) => [x.id, x]));
+    for (const t of owners) {
+      try {
+        const cloudInfo = latestMap.get(t.id);
+        if (!cloudInfo) continue; // 云端不存在或无权访问，安全跳过
+        // 1) 云端版本更新 → 先拉取并三方合并，避免覆盖另一台设备的改动
+        if (cloudInfo.version > (t.cloud?.version ?? 0)) {
+          const v = await be.fetchVersion(t.id);
+          if (v) {
+            await applyUpdate(t.id, v, {}, { ownerName: t.cloud?.ownerName, role: 'owner' });
+            out.pulled.push(t.title || '未命名旅程');
+          }
+        }
+        // 2) 检查本机相对基准版本是否有改动（含共享内容与主用户个人进度）
+        const base = await db.cloudBases.get(t.id);
+        const { snapshot } = await currentSnapshot(t.id, 'fast');
+        const diff = diffSnapshots(base?.snapshot, snapshot);
+        const personalChanged = !sameOwnerPersonal(base?.snapshot.ownerPersonal, snapshot.ownerPersonal);
+        if (diff.count > 0 || personalChanged) {
+          await publishUpdate(t.id, '自动同步', false);
+          out.pushed.push(t.title || '未命名旅程');
+        }
+      } catch (e) {
+        console.warn('[cloud] 自动同步失败', t.id, e);
+        out.failed.push(t.title || '未命名旅程');
+      }
+    }
+    if (out.pushed.length || out.pulled.length) {
+      markUsed();
+      await refreshCloud();
+    }
+    return out;
+  } finally {
+    autoPushing = false;
+    if (pushQueued) {
+      pushQueued = false;
+      void autoPushOwnerTrips();
+    }
+  }
+}
+
+/** 账号弹窗「立即同步云端」：上传新旅程 + 拉取云端新版 + 推送本机改动 */
+export async function syncAccountNow(): Promise<{ restored: string[]; updated: string[]; pushed: string[]; failed: string[] }> {
+  await autoSyncLocalTrips();
+  const pull = await restoreFromCloud();
+  const push = await autoPushOwnerTrips();
+  const updated = [...new Set([...(pull.updated ?? []), ...push.pulled])];
+  const failed = [...new Set([...pull.failed, ...push.failed])];
+  return { restored: pull.restored, updated, pushed: push.pushed, failed };
 }

@@ -14,6 +14,7 @@ import { useCloud } from '../store/cloud';
 import { toast } from '../store/ui';
 import {
   accountMarker,
+  autoPushOwnerTrips,
   autoSyncLocalTrips,
   checkLocalOwner,
   clearLocalDataFor,
@@ -133,6 +134,69 @@ export default function AccountGate({ children }: { children: ReactNode }) {
     return () => {
       sub.unsubscribe();
       window.removeEventListener('online', run);
+    };
+  }, [acct?.userId, owner]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 2026-12-26 同账号多设备自动双向同步：监听本机所有共享与个人数据改动，2.5 秒防抖后自动同步到云端
+  useEffect(() => {
+    if (!acct || owner !== 'ok') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let first = true;
+    const schedule = (delay = 2500) => {
+      if (navigator.onLine === false) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void autoPushOwnerTrips();
+      }, delay);
+    };
+    const sub = liveQuery(async () => {
+      // 监听所有会被同步的表，任一表变化时 Dexie 会自动触发回调
+      const [a, b, c, d, e, f, g, h, i, j, k, l, m, n] = await Promise.all([
+        db.trips.toArray(),
+        db.days.count(),
+        db.items.toArray(),
+        db.docs.count(),
+        db.guides.count(),
+        db.highlights.count(),
+        db.foodEntries.count(),
+        db.photoThemes.count(),
+        db.photoSpots.toArray(),
+        db.itemStates.toArray(),
+        db.expenses.toArray(),
+        db.outfits.toArray(),
+        db.packItems.count(),
+        db.packChecks.count(),
+      ]);
+      const stamp = [
+        ...a.map((x) => `${x.id}:${x.updatedAt}:${x.theme ?? ''}`),
+        ...c.map((x) => `${x.id}:${x.title}:${x.start ?? ''}:${x.photos?.length ?? 0}:${x.links?.length ?? 0}:${x.photoThemeId ?? ''}:${JSON.stringify(x.photoLayout ?? '')}`),
+        ...i.map((x) => `${x.id}:${x.updatedAt}:${x.shot ? 1 : 0}:${x.shotPhotoKey ?? ''}`),
+        ...j.map((x) => `${x.itemKey}:${x.updatedAt}`),
+        ...k.map((x) => `${x.id}:${x.updatedAt}`),
+        ...l.map((x) => `${x.dayIndex}:${x.updatedAt}`),
+      ].join('|');
+      return `${b}|${d}|${e}|${f}|${g}|${h}|${m}|${n}|${stamp}`;
+    }).subscribe({
+      next: () => {
+        if (first) {
+          first = false;
+          schedule(1200);
+          return;
+        }
+        schedule(2500);
+      },
+      error: () => undefined,
+    });
+    const onResume = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) schedule(800);
+    };
+    window.addEventListener('online', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    return () => {
+      sub.unsubscribe();
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('online', onResume);
+      document.removeEventListener('visibilitychange', onResume);
     };
   }, [acct?.userId, owner]); // eslint-disable-line react-hooks/exhaustive-deps
 

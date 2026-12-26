@@ -8,7 +8,7 @@ import { Field, TextInput } from '../components/Form';
 import { useCloud } from '../store/cloud';
 import { toast } from '../store/ui';
 import { cloudErrorText } from '../cloud/backend';
-import { hasAccount, restoreFromCloud, signInWithEmail, signInWithGoogle, signOutAccount, signUpWithEmail } from '../cloud/session';
+import { hasAccount, signInWithEmail, signInWithGoogle, signOutAccount, signUpWithEmail, syncAccountNow } from '../cloud/session';
 
 /** 登录 / 注册 / 找回 / 退出的表单（弹窗和登录页共用） */
 export function AccountForm({ onClose, gate = false }: { onClose: () => void; gate?: boolean }) {
@@ -59,12 +59,16 @@ export function AccountForm({ onClose, gate = false }: { onClose: () => void; ga
       onClose();
     });
 
-  const restore = () =>
+  const syncNow = () =>
     run(async () => {
-      const r = await restoreFromCloud();
-      if (r.restored.length) toast(`已找回：${r.restored.join('、')}`);
-      else if (r.failed.length) throw new Error(`「${r.failed.join('、')}」下载失败，请检查网络后再试`);
-      else toast('云端没有需要找回的旅程（本机已经都有了）');
+      const r = await syncAccountNow();
+      const parts: string[] = [];
+      if (r.restored.length) parts.push(`已找回 ${r.restored.join('、')}`);
+      if (r.updated.length) parts.push(`已拉取更新 ${r.updated.join('、')}`);
+      if (r.pushed.length) parts.push(`已上传同步 ${r.pushed.join('、')}`);
+      if (parts.length) toast(parts.join('；'));
+      else if (r.failed.length) throw new Error(`「${r.failed.join('、')}」同步失败，请检查网络后再试`);
+      else toast('已是最新，所有设备内容已同步');
     });
 
   const out = () =>
@@ -79,10 +83,12 @@ export function AccountForm({ onClose, gate = false }: { onClose: () => void; ga
       {signedIn ? (
         <>
           <p className={p.lockNote}>已登录：{session?.email || '账号'}</p>
-          <InfoBanner variant="info">换手机或清除网站资料后，重新登录就能找回已开启同步的旅程。完成勾选、实际记账、穿搭打包只在本机，找不回来。</InfoBanner>
+          <InfoBanner variant="info">
+            已开启同账号多设备自动同步：你在手机和电脑上修改行程、照片、机位、参考链接、完成勾选、记账、穿搭与主题，都会自动双向同步（标记「仅本机」的私人凭证不上云）。
+          </InfoBanner>
           <div className={p.sheetActions}>
-            <Button block disabled={busy} onClick={() => void restore()}>
-              {busy ? '处理中…' : '从云端找回旅程'}
+            <Button block disabled={busy} onClick={() => void syncNow()}>
+              {busy ? '同步中…' : '立即同步云端'}
             </Button>
             <Button block variant="outline" disabled={busy} onClick={() => void out()}>
               退出登录

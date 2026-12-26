@@ -55,7 +55,7 @@ export const cloudBlobKey = (hash: string) => `cloud:${hash}`;
 async function loadLocal(tripId: string) {
   const trip = await db.trips.get(tripId);
   if (!trip) throw new Error('旅程不存在');
-  const [days, items, docs, guide, highlights, food, photoThemes, photoSpots] = await Promise.all([
+  const [days, items, docs, guide, highlights, food, photoThemes, photoSpots, itemStates, expenses, outfits, packItems, packChecks] = await Promise.all([
     db.days.where('tripId').equals(tripId).toArray(),
     db.items.where('tripId').equals(tripId).toArray(),
     db.docs.where('tripId').equals(tripId).toArray(),
@@ -64,10 +64,15 @@ async function loadLocal(tripId: string) {
     db.foodEntries.where('tripId').equals(tripId).toArray(),
     db.photoThemes.where('tripId').equals(tripId).toArray(),
     db.photoSpots.where('tripId').equals(tripId).toArray(),
+    db.itemStates.where('tripId').equals(tripId).toArray(),
+    db.expenses.where('tripId').equals(tripId).toArray(),
+    db.outfits.where('tripId').equals(tripId).toArray(),
+    db.packItems.where('tripId').equals(tripId).toArray(),
+    db.packChecks.where('tripId').equals(tripId).toArray(),
   ]);
   days.sort((a, b) => a.index - b.index);
   // 2026-11-15：「仅本机」的私人资料不进发布版本，也不进同伴建议
-  return { trip, days, items, docs: docs.filter((d) => !d.localOnly), guide, highlights, food, photoThemes, photoSpots };
+  return { trip, days, items, docs: docs.filter((d) => !d.localOnly), guide, highlights, food, photoThemes, photoSpots, itemStates, expenses, outfits, packItems, packChecks };
 }
 
 /**
@@ -75,7 +80,7 @@ async function loadLocal(tripId: string) {
  * 2026-10-23：美食册也在里面。files = 本机文件键 → 内容哈希（mode = fast 时是代替用的标记，不能拿来上传）
  */
 export async function currentSnapshot(tripId: string, mode: HashMode = 'real'): Promise<{ snapshot: TripSnapshot; files: Map<string, string> }> {
-  const { trip, days, items, docs, guide, highlights, food, photoThemes, photoSpots } = await loadLocal(tripId);
+  const { trip, days, items, docs, guide, highlights, food, photoThemes, photoSpots, itemStates, expenses, outfits, packItems, packChecks } = await loadLocal(tripId);
   const foodKeys = food.flatMap((f) => (f.photoKey ? [f.photoKey, thumbKeyOf(f.photoKey)] : []));
   const itemKeys = items.flatMap((i) => [...(i.photos ?? []), ...(i.links?.map((l) => l.photoKey).filter((k): k is string => !!k) ?? [])]);
   const spotKeys = [
@@ -87,6 +92,10 @@ export async function currentSnapshot(tripId: string, mode: HashMode = 'real'): 
   const files = await hashesFor(keys, mode);
   const photoMime = new Map<string, string>();
   for (const r of photoKeys.length ? await db.blobs.bulkGet(photoKeys) : []) if (r) photoMime.set(r.key, r.blob.type);
+  const ownerPersonal =
+    trip.cloud?.role === 'owner'
+      ? { theme: trip.theme, itemStates, expenses, outfits, packItems, packChecks }
+      : undefined;
   const snapshot = buildSnapshot(
     trip,
     days,
@@ -96,6 +105,7 @@ export async function currentSnapshot(tripId: string, mode: HashMode = 'real'): 
     { guide, highlights, mimeOf: (k) => photoMime.get(k) },
     food,
     { themes: photoThemes, spots: photoSpots },
+    ownerPersonal,
   );
   if (trip.coverBlobKey) {
     const b = await db.blobs.get(trip.coverBlobKey);
@@ -215,7 +225,7 @@ export async function applyUpdate(
   tripId: string,
   v: { version: number; snapshot: TripSnapshot },
   choices: Record<string, Choice> = {},
-  meta: { ownerName?: string; onProgress?: (done: number, total: number) => void } = {},
+  meta: { ownerName?: string; role?: 'owner' | 'member'; onProgress?: (done: number, total: number) => void } = {},
 ): Promise<void> {
   const be = await backend();
   const inc = v.snapshot;
@@ -265,9 +275,13 @@ export async function applyUpdate(
     meta.onProgress?.(fetched.length, need.length);
   }
 
-  await db.transaction('rw', [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.expenses, db.cloudBases, db.guides, db.highlights, db.foodEntries, db.photoThemes, db.photoSpots], async () => {
+  await db.transaction(
+    'rw',
+    [db.trips, db.days, db.items, db.docs, db.blobs, db.itemStates, db.expenses, db.outfits, db.packItems, db.packChecks, db.cloudBases, db.guides, db.highlights, db.foodEntries, db.photoThemes, db.photoSpots],
+    async () => {
     const ts = now();
     const existing = await db.trips.get(tripId);
+    const effectiveRole: 'owner' | 'member' = meta.role ?? existing?.cloud?.role ?? 'member';
     const base = await db.cloudBases.get(tripId);
     const bs = base?.snapshot;
     const local = existing
@@ -298,7 +312,7 @@ export async function applyUpdate(
       photoCategories: t.photoCategories ?? existing?.photoCategories,
       translate: t.translate ?? existing?.translate ?? DEFAULT_TRANSLATE,
       coverBlobKey: t.coverHash ? cloudBlobKey(t.coverHash) : existing?.coverBlobKey?.startsWith('cloud:') ? undefined : existing?.coverBlobKey,
-      cloud: { role: 'member', version: v.version, ownerName: meta.ownerName ?? existing?.cloud?.ownerName, syncedAt: ts },
+      cloud: { role: effectiveRole, version: v.version, ownerName: meta.ownerName ?? existing?.cloud?.ownerName, syncedAt: ts },
       updatedAt: ts,
     } as Trip;
     if (bs && localSnap && existing) {
@@ -466,6 +480,73 @@ export async function applyUpdate(
       await db.photoSpots.bulkDelete(oldSpots.map((ps) => ps.id));
       if (incThemes.length || keptThemes.length) await db.photoThemes.bulkPut([...incThemes, ...keptThemes]);
       if (incSpots.length || keptSpots.length) await db.photoSpots.bulkPut([...incSpots, ...keptSpots]);
+    }
+
+    // 2026-12-26 同账号主用户多设备同步：合并主用户个人进度（勾选、记账、穿搭打包、主题）；同伴端完全忽略
+    if (effectiveRole === 'owner' && inc.ownerPersonal) {
+      const mergeRecs = <T extends object>(
+        baseList: T[] | undefined,
+        localList: T[],
+        incList: T[],
+        keyOf: (x: T) => string,
+      ): T[] => {
+        const stampOf = (x: T) => {
+          const r = x as { updatedAt?: string; createdAt?: string };
+          return r.updatedAt ?? r.createdAt ?? '';
+        };
+        const bMap = new Map((baseList ?? []).map((x) => [keyOf(x), x]));
+        const lMap = new Map(localList.map((x) => [keyOf(x), x]));
+        const iMap = new Map(incList.map((x) => [keyOf(x), x]));
+        const allKeys = new Set([...lMap.keys(), ...iMap.keys()]);
+        const out: T[] = [];
+        for (const k of allKeys) {
+          const bv = bMap.get(k);
+          const lv = lMap.get(k);
+          const iv = iMap.get(k);
+          if (lv && iv) {
+            if (stable(lv) === stable(iv)) out.push(iv);
+            else if (bv && stable(lv) === stable(bv)) out.push(iv);
+            else if (bv && stable(iv) === stable(bv)) out.push(lv);
+            else out.push(stampOf(lv) > stampOf(iv) ? lv : iv);
+          } else if (iv) {
+            // 仅云端有：若本机自上次同步后主动删了，保留删除；否则采纳云端新增
+            if (!bv) out.push(iv);
+          } else if (lv) {
+            // 仅本机有：若云端自上次同步后主动删了，跟着删；否则保留本机新增
+            if (!bv) out.push(lv);
+          }
+        }
+        return out;
+      };
+
+      const bp = bs?.ownerPersonal;
+      const ip = inc.ownerPersonal;
+      if (ip.theme && (!bp || trip.theme === bp.theme || !trip.theme)) trip.theme = ip.theme;
+
+      const curStates = await db.itemStates.where('tripId').equals(tripId).toArray();
+      const nextStates = mergeRecs(bp?.itemStates, curStates, ip.itemStates, (x) => x.itemKey).map((x) => ({ ...x, tripId }));
+      await db.itemStates.where('tripId').equals(tripId).delete();
+      if (nextStates.length) await db.itemStates.bulkPut(nextStates);
+
+      const curExp = await db.expenses.where('tripId').equals(tripId).toArray();
+      const nextExp = mergeRecs(bp?.expenses, curExp, ip.expenses, (x) => x.id).map((x) => ({ ...x, tripId }));
+      await db.expenses.where('tripId').equals(tripId).delete();
+      if (nextExp.length) await db.expenses.bulkPut(nextExp);
+
+      const curOutfits = await db.outfits.where('tripId').equals(tripId).toArray();
+      const nextOutfits = mergeRecs(bp?.outfits, curOutfits, ip.outfits, (x) => String(x.dayIndex)).map((x) => ({ ...x, tripId }));
+      await db.outfits.where('tripId').equals(tripId).delete();
+      if (nextOutfits.length) await db.outfits.bulkPut(nextOutfits);
+
+      const curPack = await db.packItems.where('tripId').equals(tripId).toArray();
+      const nextPack = mergeRecs(bp?.packItems, curPack, ip.packItems, (x) => x.id).map((x) => ({ ...x, tripId }));
+      await db.packItems.where('tripId').equals(tripId).delete();
+      if (nextPack.length) await db.packItems.bulkPut(nextPack);
+
+      const curChecks = await db.packChecks.where('tripId').equals(tripId).toArray();
+      const nextChecks = mergeRecs(bp?.packChecks, curChecks, ip.packChecks, (x) => x.ref).map((x) => ({ ...x, tripId }));
+      await db.packChecks.where('tripId').equals(tripId).delete();
+      if (nextChecks.length) await db.packChecks.bulkPut(nextChecks);
     }
 
     // 原文写回（含自己保留的修改），每项的原文行号跟着更新
