@@ -17,6 +17,7 @@ import {
   setPhotoSpotShotPhoto,
   togglePhotoSpotShot,
 } from '../db/photoSpots';
+import { addFoodEntry, deleteFoodEntry } from '../db/food';
 import {
   categoriesOfTrip,
   DEFAULT_PHOTO_CATEGORIES,
@@ -168,5 +169,42 @@ describe('拍照打卡机位专区 & 日程参考链接', () => {
     expect(await db.blobs.get(linkPhotoKey)).toBeDefined();
     expect(await db.photoThemes.get(themeId)).toBeDefined();
     expect(await db.photoSpots.get(spotId)).toBeDefined();
+  });
+
+  it('餐饮关联美食专区：保存、重新导入 MD 保留、删除美食级联清理', async () => {
+    const md = `# 东京之旅
+- 日期: 2026-10-10 ~ 2026-10-11
+- 出发地时区: Asia/Singapore
+- 目的地: 日本
+
+## Day 1 | 2026-10-10 | 东京 | Asia/Tokyo
+
+### [spot] 09:00 浅草寺
+
+### [meal] 12:30 博多风龙拉面
+`;
+    const tripId = await saveImport(parseMd(md), md);
+    const items = await db.items.where('tripId').equals(tripId).toArray();
+    const meal = items.find((x) => x.type === 'meal')!;
+    expect(meal).toBeDefined();
+
+    const foodId = await addFoodEntry(tripId, {
+      name: '豚骨拉面',
+      category: 'main',
+      restaurantName: '博多风龙',
+      address: '东京都千代田区外神田',
+    });
+
+    await updateItem(meal.id, { foodEntryId: foodId });
+    expect((await db.items.get(meal.id))?.foodEntryId).toBe(foodId);
+
+    // 重新导入 MD 保留餐饮的 foodEntryId
+    await saveImport(parseMd(md), md, tripId);
+    const mAfter = (await db.items.where('tripId').equals(tripId).toArray()).find((x) => x.type === 'meal')!;
+    expect(mAfter.foodEntryId).toBe(foodId);
+
+    // 删除美食后，关联的 foodEntryId 自动清理
+    await deleteFoodEntry(foodId);
+    expect((await db.items.get(mAfter.id))?.foodEntryId).toBeUndefined();
   });
 });

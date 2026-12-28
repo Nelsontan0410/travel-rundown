@@ -206,7 +206,7 @@
 .joinLabel { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--fs-body); font-weight: 600; color: var(--color-text); scroll-margin-top: calc(var(--space-6) * 3); }
 .joinRow { display: flex; gap: var(--space-2); }
 .joinRow > input { flex: 1; min-width: 0; height: var(--h-btn-lg); }
-.twoButtons { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.twoButtons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .mobileTools { margin-top: var(--space-6); padding-top: var(--space-4); border-top: var(--border-w) solid var(--color-hairline); display: flex; flex-direction: column; gap: var(--space-2); }
 @media (min-width: 1024px) { .mobileTools { display: none; } }
 .anchor { scroll-margin-top: calc(var(--space-6) * 2); }
@@ -225,6 +225,7 @@
 .diffText { font-size: var(--fs-body); color: var(--color-text); overflow-wrap: anywhere; min-width: 0; }
 .diffFields { color: var(--color-text-2); font-size: var(--fs-small); }
 .conflictCols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; }
+.conflictCols > * { min-width: 0; }
 
 /* Trip shortcuts share the existing sidebar header; no duplicate controls in the itinerary. */
 .tripShortcuts { margin-top: var(--space-3); }

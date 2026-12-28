@@ -99,6 +99,7 @@ export async function saveImport(
     const oldPhotoLayoutByKey = new Map<string, Item['photoLayout']>();
     const oldLinksByKey = new Map<string, Item['links']>();
     const oldPhotoThemeByKey = new Map<string, string>();
+    const oldFoodEntryByKey = new Map<string, string>();
     const oldDayIdByIndex = new Map<number, string>();
     if (existing) {
       const oldDays = await db.days.where('tripId').equals(tripId).toArray();
@@ -112,6 +113,7 @@ export async function saveImport(
         if (it.photoLayout) oldPhotoLayoutByKey.set(it.key, it.photoLayout);
         if (it.links?.length) oldLinksByKey.set(it.key, it.links);
         if (it.photoThemeId) oldPhotoThemeByKey.set(it.key, it.photoThemeId);
+        if (it.foodEntryId) oldFoodEntryByKey.set(it.key, it.foodEntryId);
       }
       await db.items.bulkDelete(oldItems.map((i) => i.id));
     }
@@ -138,6 +140,7 @@ export async function saveImport(
         const keptLayout = oldPhotoLayoutByKey.get(it.key) ?? oldPhotoLayoutByKey.get(renamedFrom.get(it.key) ?? '');
         const keptLinks = oldLinksByKey.get(it.key) ?? oldLinksByKey.get(renamedFrom.get(it.key) ?? '');
         const keptTheme = oldPhotoThemeByKey.get(it.key) ?? oldPhotoThemeByKey.get(renamedFrom.get(it.key) ?? '');
+        const keptFood = oldFoodEntryByKey.get(it.key) ?? oldFoodEntryByKey.get(renamedFrom.get(it.key) ?? '');
         items.push({
           ...it,
           ...(keptBudget !== undefined ? { budget: keptBudget } : {}),
@@ -145,6 +148,7 @@ export async function saveImport(
           ...(keptPhotos?.length && keptLayout ? { photoLayout: keptLayout } : {}),
           ...(keptLinks?.length ? { links: keptLinks } : {}),
           ...(keptTheme ? { photoThemeId: keptTheme } : {}),
+          ...(keptFood ? { foodEntryId: keptFood } : {}),
           id: idFor(it.key),
           tripId,
           dayId,
@@ -933,7 +937,7 @@ export type ItemPatch = Partial<
     Item,
     | 'type' | 'title' | 'start' | 'end' | 'endDayOffset' | 'timeNote' | 'place' | 'toPlace' | 'bookingRef' | 'bookingStatus'
     | 'note' | 'alt' | 'fixed' | 'flight' | 'lodging' | 'transit' | 'meal' | 'mustDo' | 'navUrl' | 'meta' | 'budget' | 'photos' | 'photoLayout'
-    | 'links' | 'photoThemeId'
+    | 'links' | 'photoThemeId' | 'foodEntryId'
   >
 > & { dayId?: string };
 
@@ -1007,6 +1011,10 @@ function cleanItem(it: Item): Item {
   if (x.photoThemeId) {
     x.photoThemeId = x.photoThemeId.trim();
     if (!x.photoThemeId) delete x.photoThemeId;
+  }
+  if (x.foodEntryId) {
+    x.foodEntryId = x.foodEntryId.trim();
+    if (!x.foodEntryId) delete x.foodEntryId;
   }
   if (!x.end) delete x.endDayOffset;
   if (x.start) delete x.timeNote;

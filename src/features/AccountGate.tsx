@@ -169,7 +169,7 @@ export default function AccountGate({ children }: { children: ReactNode }) {
       ]);
       const stamp = [
         ...a.map((x) => `${x.id}:${x.updatedAt}:${x.theme ?? ''}`),
-        ...c.map((x) => `${x.id}:${x.title}:${x.start ?? ''}:${x.photos?.length ?? 0}:${x.links?.length ?? 0}:${x.photoThemeId ?? ''}:${JSON.stringify(x.photoLayout ?? '')}`),
+        ...c.map((x) => `${x.id}:${x.title}:${x.start ?? ''}:${x.photos?.length ?? 0}:${x.links?.length ?? 0}:${x.photoThemeId ?? ''}:${x.foodEntryId ?? ''}:${JSON.stringify(x.photoLayout ?? '')}`),
         ...i.map((x) => `${x.id}:${x.updatedAt}:${x.shot ? 1 : 0}:${x.shotPhotoKey ?? ''}`),
         ...j.map((x) => `${x.itemKey}:${x.updatedAt}`),
         ...k.map((x) => `${x.id}:${x.updatedAt}`),

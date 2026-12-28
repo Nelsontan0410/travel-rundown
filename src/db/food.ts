@@ -87,13 +87,22 @@ export async function updateFoodEntry(id: string, draft: Partial<FoodDraft>, pho
   });
 }
 
-/** 删除一道美食和它的照片 */
+/** 删除一道美食和它的照片，并清理行程项对它的关联 */
 export async function deleteFoodEntry(id: string): Promise<void> {
-  await db.transaction('rw', db.foodEntries, db.blobs, async () => {
+  await db.transaction('rw', db.foodEntries, db.blobs, db.items, async () => {
     const cur = await db.foodEntries.get(id);
     if (!cur) return;
     await db.blobs.bulkDelete(photoKeys(cur.photoKey));
     await db.foodEntries.delete(id);
+    if (cur.tripId) {
+      const items = await db.items.where('tripId').equals(cur.tripId).toArray();
+      for (const it of items) {
+        if (it.foodEntryId === id) {
+          const { foodEntryId: _f, ...rest } = it;
+          await db.items.put(rest);
+        }
+      }
+    }
   });
 }
 

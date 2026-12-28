@@ -110,8 +110,10 @@ export interface Item {
   photoLayout?: ItemPhotoLayout;
   /** 2026-12-09：参考资料 / 灵感链接（小红书、攻略等），以 Gallery 图文卡片呈现 */
   links?: ItemLink[];
-  /** 2026-12-09：关联的拍照机位主题 id（从日程详情一键进入） */
+  /** 2026-12-09：关联的拍照机位主题 id（从日程详情一键进入，仅景点） */
   photoThemeId?: string;
+  /** 2026-12-28：关联的美食专区条目 id（从日程详情一键进入，仅餐饮） */
+  foodEntryId?: string;
 }
 
 export interface ItemLink {

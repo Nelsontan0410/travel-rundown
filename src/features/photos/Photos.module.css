@@ -428,7 +428,7 @@
 
 .sideBySide {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
@@ -436,6 +436,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .sideLabel {
@@ -521,13 +522,15 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+.form > * { margin-top: 0; }
 
 .twoCol {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
-  align-items: end;
+  align-items: start;
 }
+.twoCol > * { min-width: 0; margin-top: 0; }
 
 .photoPick {
   display: flex;

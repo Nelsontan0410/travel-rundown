@@ -3,7 +3,7 @@
 // 状态：gallery → opening → expanded ⇄ switching → closing → gallery。动画进行中的点击一律忽略（连点保护）。
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import g from './Gallery.module.css';
 import { FoodShell, leaveFood } from './FoodShell';
 import { cachedThumb, decodedFull, useThumb, watchVisible } from './photos';
@@ -23,11 +23,15 @@ const memo: { cat: Cat; scroll: number } = { cat: 'all', scroll: 0 };
 
 export default function GalleryPage() {
   const nav = useNavigate();
+  const [sp] = useSearchParams();
+  const entryParam = sp.get('entry');
+  const rawFrom = sp.get('from');
+  const fromPath = rawFrom && rawFrom.startsWith('/') ? rawFrom : null;
   const foods = useFoodEntries();
   // 2026-10-23 美食册按旅程：标题上方写是哪一份旅程的
   const foodTrip = useFoodTrip();
   const settings = useSettings();
-  const [cat, setCat] = useState<Cat>(memo.cat);
+  const [cat, setCat] = useState<Cat>(entryParam ? 'all' : memo.cat);
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const [phase, setPhase] = useState<Phase>('gallery');
@@ -46,6 +50,7 @@ export default function GalleryPage() {
   const tl = useRef<Timeline | null>(null);
   const busy = useRef(false);
   const galleryScroll = useRef(memo.scroll);
+  const openedEntry = useRef<string | null>(null);
 
   const catRef = useRef(cat);
   catRef.current = cat;
@@ -68,6 +73,29 @@ export default function GalleryPage() {
     restored.current = true;
     scroller.current.scrollTop = memo.scroll;
   }, [foods]);
+
+  // 从行程详情通过 ?entry=<id> 跳转进来时，直接定位展开该美食
+  useEffect(() => {
+    if (!entryParam || !foods || openedEntry.current === entryParam) return;
+    const target = foods.find((f) => f.id === entryParam);
+    if (!target) return;
+    openedEntry.current = entryParam;
+    setCat('all');
+    setHeroId(target.id);
+    setOutId(target.id);
+    setHeroSrc(target.photoKey ? (cachedThumb(target.photoKey) ?? null) : null);
+    setLayout('expanded');
+    setPhase('expanded');
+    let cancelled = false;
+    if (target.photoKey) {
+      void decodedFull(target.photoKey).then((u) => {
+        if (u && !cancelled) setHeroSrc(u);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [entryParam, foods]);
 
   const list = foods ? filterFoods(foods, cat, q) : [];
   const grid = list.filter((f) => f.id !== outId);
@@ -374,7 +402,12 @@ export default function GalleryPage() {
             </div>
           ) : (
             <div className={g.titleRow}>
-              <button type="button" className={`${g.roundBtn} ${g.exitBtn}`} aria-label="离开美食专区" onClick={() => leaveFood(nav)}>
+              <button
+                type="button"
+                className={`${g.roundBtn} ${g.exitBtn}`}
+                aria-label={fromPath ? '返回行程详情' : '离开美食专区'}
+                onClick={() => (fromPath ? nav(fromPath) : leaveFood(nav))}
+              >
                 <Icon name="ChevronLeft" />
               </button>
               <div className={g.titleText}>
@@ -433,7 +466,12 @@ export default function GalleryPage() {
             )}
             <div className={g.heroShade} aria-hidden />
             <div className={g.heroBar} data-txt="bar">
-              <button type="button" className={`${g.glassBtn} ${g.backBtn}`} aria-label="返回美食照片墙" onClick={() => void close()}>
+              <button
+                type="button"
+                className={`${g.glassBtn} ${g.backBtn}`}
+                aria-label={fromPath && entryParam ? '返回行程详情' : '返回美食照片墙'}
+                onClick={() => (fromPath && entryParam ? nav(fromPath) : void close())}
+              >
                 <Icon name="ChevronLeft" />
               </button>
               <span className={g.navWrap}>

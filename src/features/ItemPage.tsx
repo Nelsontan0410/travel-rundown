@@ -11,6 +11,7 @@ import { db } from '../db/schema';
 import { appendItemPhotos, removeItemPhoto, setItemChecked, setItemStatus, updateItem } from '../db/repo';
 import { statusOf, useSettings, useTripData } from '../hooks/data';
 import { usePhotoZone } from '../hooks/photoSpots';
+import { useFoodEntries } from '../hooks/food';
 import { navLink } from '../links/maps';
 import MustDoList from '../components/MustDoList';
 import { ingestItemPhotos, ItemPhotoGallery, type PhotoDropTarget } from '../components/ItemPhotos';
@@ -79,6 +80,7 @@ export default function ItemPage() {
   const item = useLiveQuery(async () => (itemId ? (await db.items.get(itemId)) ?? null : null), [itemId]);
   const td = useTripData(item?.tripId);
   const photoZone = usePhotoZone(item?.tripId);
+  const foodEntries = useFoodEntries(item?.tripId);
   const settings = useSettings();
   const [menu, setMenu] = useState(false);
   const [add, setAdd] = useState(false);
@@ -356,13 +358,19 @@ export default function ItemPage() {
     });
   }
 
-  const linkedTheme = item.photoThemeId ? photoZone?.themes.find((t) => t.id === item.photoThemeId) : undefined;
+  const linkedTheme = item.type === 'spot' && item.photoThemeId ? photoZone?.themes.find((t) => t.id === item.photoThemeId) : undefined;
   const linkedSpots = linkedTheme ? (photoZone?.spots.filter((s) => s.themeId === linkedTheme.id) ?? []) : [];
   const linkedShot = linkedSpots.filter((s) => s.shot).length;
   const openPhotoSpots = () => {
     const from = encodeURIComponent(`/item/${item.id}`);
     if (linkedTheme) nav(`/photos/theme/${linkedTheme.id}?from=${from}`);
     else nav(`/photos?from=${from}`);
+  };
+  const linkedFood = item.type === 'meal' && item.foodEntryId ? foodEntries?.find((fe) => fe.id === item.foodEntryId) : undefined;
+  const openFoodZone = () => {
+    const from = encodeURIComponent(`/item/${item.id}`);
+    if (linkedFood) nav(`/food?entry=${encodeURIComponent(linkedFood.id)}&from=${from}`);
+    else nav(`/food?from=${from}`);
   };
 
   const layout = item.photoLayout;
@@ -492,26 +500,49 @@ export default function ItemPage() {
           <StatusChip variant={chip.variant}>{chip.label}</StatusChip>
         </div>
 
-        <button type="button" className={p.photoLinkBanner} onClick={openPhotoSpots}>
-          <span className={p.photoLinkLeft}>
-            <span className={p.photoLinkTile}>
-              <Icon name="Camera" size="sm" />
-            </span>
-            <span className={p.photoLinkText}>
-              <span className={p.photoLinkTitle}>
-                {linkedTheme ? `拍照机位 · ${linkedTheme.name}` : '拍照打卡机位专区'}
+        {item.type === 'spot' && (
+          <button type="button" className={p.photoLinkBanner} onClick={openPhotoSpots}>
+            <span className={p.photoLinkLeft}>
+              <span className={p.photoLinkTile}>
+                <Icon name="Camera" size="sm" />
               </span>
-              <span className={p.photoLinkSub}>
-                {linkedTheme
-                  ? linkedSpots.length
-                    ? `已拍 ${linkedShot}/${linkedSpots.length} 个机位 · 点进后可一键返回`
-                    : '暂无具体机位 · 点进添加'
-                  : '查看本趟旅程机位清单 · 点进后可一键返回'}
+              <span className={p.photoLinkText}>
+                <span className={p.photoLinkTitle}>
+                  {linkedTheme ? `拍照机位 · ${linkedTheme.name}` : '拍照打卡机位专区'}
+                </span>
+                <span className={p.photoLinkSub}>
+                  {linkedTheme
+                    ? linkedSpots.length
+                      ? `已拍 ${linkedShot}/${linkedSpots.length} 个机位 · 点进后可一键返回`
+                      : '暂无具体机位 · 点进添加'
+                    : '查看本趟旅程机位清单 · 点进后可一键返回'}
+                </span>
               </span>
             </span>
-          </span>
-          <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
-        </button>
+            <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
+          </button>
+        )}
+
+        {item.type === 'meal' && (
+          <button type="button" className={p.photoLinkBanner} onClick={openFoodZone}>
+            <span className={p.photoLinkLeft}>
+              <span className={p.photoLinkTile}>
+                <Icon name="Utensils" size="sm" />
+              </span>
+              <span className={p.photoLinkText}>
+                <span className={p.photoLinkTitle}>
+                  {linkedFood ? `美食专区 · ${linkedFood.name}` : '美食专区'}
+                </span>
+                <span className={p.photoLinkSub}>
+                  {linkedFood
+                    ? `${linkedFood.restaurantName || '已关联美食'} · 点进后可一键返回`
+                    : '查看本趟旅程美食清单 · 点进后可一键返回'}
+                </span>
+              </span>
+            </span>
+            <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
+          </button>
+        )}
 
         <input
           ref={photoInputRef}

@@ -14,6 +14,7 @@ import { db } from '../db/schema';
 import { addItem, deleteItem, moveItem, updateItem, type ItemPatch } from '../db/repo';
 import { useTripData } from '../hooks/data';
 import { usePhotoZone } from '../hooks/photoSpots';
+import { useFoodEntries } from '../hooks/food';
 import { fmtMonthDay, parseMoney, SEP } from '../domain/format';
 import { MEAL_LABEL, TYPE_LABEL } from '../domain/rules';
 import { toast } from '../store/ui';
@@ -63,6 +64,7 @@ interface Form {
   photos: string[];
   links: ItemLink[];
   photoThemeId: string;
+  foodEntryId: string;
 }
 
 function toForm(it: Partial<Item>, dayId: string): Form {
@@ -102,6 +104,7 @@ function toForm(it: Partial<Item>, dayId: string): Form {
     photos: [...(it.photos ?? [])],
     links: (it.links ?? []).map((l) => ({ ...l })),
     photoThemeId: it.photoThemeId ?? '',
+    foodEntryId: it.foodEntryId ?? '',
   };
 }
 
@@ -132,7 +135,8 @@ function toPatch(f: Form): ItemPatch & { type: ItemType; title: string } {
     meta: Object.fromEntries(f.meta.filter(([k, v]) => k.trim() && v.trim()).map(([k, v]) => [k.trim(), v.trim()])),
     photos: f.photos,
     links: f.links,
-    photoThemeId: u(f.photoThemeId),
+    photoThemeId: f.type === 'spot' ? u(f.photoThemeId) : undefined,
+    foodEntryId: f.type === 'meal' ? u(f.foodEntryId) : undefined,
   };
 }
 
@@ -144,6 +148,7 @@ export default function ItemEditPage() {
   const tripId = item?.tripId ?? newTripId;
   const td = useTripData(tripId);
   const photoZone = usePhotoZone(tripId);
+  const foodEntries = useFoodEntries(tripId);
   const [f, setF] = useState<Form | null>(null);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
@@ -290,16 +295,30 @@ export default function ItemEditPage() {
           <Field label="参考链接（小红书 / 攻略等）" hint="附封面图和标题，详情页以卡片画廊展示，点击直接跳转">
             <ItemLinksEditor links={f.links} onChange={(links) => set('links', links)} />
           </Field>
-          <Field label="关联拍照机位主题（可选）" hint="关联后，行程详情页可一键直达该主题的机位清单并一键返回">
-            <select className={p.select} value={f.photoThemeId} onChange={(e) => set('photoThemeId', e.target.value)}>
-              <option value="">不关联特定主题（详情页仍可进入机位专区）</option>
-              {(photoZone?.themes ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {f.type === 'spot' && (
+            <Field label="关联拍照机位主题（可选）" hint="关联后，行程详情页可一键直达该主题的机位清单并一键返回">
+              <select className={p.select} value={f.photoThemeId} onChange={(e) => set('photoThemeId', e.target.value)}>
+                <option value="">不关联特定主题（详情页仍可进入机位专区）</option>
+                {(photoZone?.themes ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {f.type === 'meal' && (
+            <Field label="关联美食专区（可选）" hint="关联后，行程详情页可一键直达美食专区里的这道美食并一键返回">
+              <select className={p.select} value={f.foodEntryId} onChange={(e) => set('foodEntryId', e.target.value)}>
+                <option value="">不关联特定美食（详情页仍可进入美食专区）</option>
+                {(foodEntries ?? []).map((fe) => (
+                  <option key={fe.id} value={fe.id}>
+                    {fe.restaurantName && fe.restaurantName !== fe.name ? `${fe.name}${SEP}${fe.restaurantName}` : fe.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
 
           <SectionTitle>预订</SectionTitle>
           {text('bookingRef', '预订编号')}
