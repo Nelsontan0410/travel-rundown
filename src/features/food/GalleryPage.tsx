@@ -18,7 +18,6 @@ import {
   EMPTY_FOOD_FILTER,
   FOOD_CATEGORIES,
   FOOD_CATEGORY_LABEL,
-  foodAreasOf,
   foodNavUrl,
   type FoodCategory,
   type FoodEntry,
@@ -110,10 +109,8 @@ export default function GalleryPage() {
     };
   }, [entryParam, foods]);
 
-  const areas = foods ? foodAreasOf(foods) : [];
   const activeFilterCount = countActiveFoodFilters(filter);
   const singleCat: Cat = filter.categories.length === 0 ? 'all' : filter.categories.length === 1 ? filter.categories[0] : 'all';
-  const singleArea: string = filter.areas.length === 0 ? 'all' : filter.areas.length === 1 ? filter.areas[0] : 'all';
   const list = foods ? applyFoodFilter(foods, filter, q) : [];
   const grid = list.filter((f) => f.id !== outId);
   const heroFood = heroId ? foods?.find((f) => f.id === heroId) : undefined;
@@ -388,12 +385,6 @@ export default function GalleryPage() {
     applyFilterWithFlip({ ...filter, categories: nextCats });
   };
 
-  const changeArea = (a: string) => {
-    const nextAreas = a === 'all' ? [] : [a];
-    if (nextAreas.join(',') === filter.areas.join(',')) return;
-    applyFilterWithFlip({ ...filter, areas: nextAreas });
-  };
-
   const onTile = (f: FoodEntry) => {
     if (phase === 'gallery') void open(f);
     else if (phase === 'expanded') void switchTo(f);
@@ -404,8 +395,8 @@ export default function GalleryPage() {
 
   return (
     <FoodShell>
-      <div ref={page} className={g.page} data-layout={layout} data-phase={phase} data-has-areas={areas.length > 0 ? 'true' : undefined}>
-        {/* 顶部：标题、搜索、筛选、管理、分类、地区（展开时淡出） */}
+      <div ref={page} className={g.page} data-layout={layout} data-phase={phase}>
+        {/* 顶部：标题、搜索、筛选、管理、分类（展开时淡出） */}
         <header className={g.head} aria-hidden={layout !== 'gallery'}>
           {searching ? (
             <div className={g.searchRow}>
@@ -474,31 +465,6 @@ export default function GalleryPage() {
               );
             })}
           </div>
-          {areas.length > 0 && (
-            <div className={g.areaPills} role="tablist" aria-label="地点分区">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filter.areas.length === 0}
-                className={`${g.areaPill} ${filter.areas.length === 0 ? g.areaPillOn : ''}`}
-                onClick={() => changeArea('all')}
-              >
-                全部地区
-              </button>
-              {areas.map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  role="tab"
-                  aria-selected={singleArea === a}
-                  className={`${g.areaPill} ${singleArea === a ? g.areaPillOn : ''}`}
-                  onClick={() => changeArea(a)}
-                >
-                  {a}
-                </button>
-              ))}
-            </div>
-          )}
         </header>
 
         {/* 照片墙：初始全屏三列；展开后在下半屏，可单独滚动 */}

@@ -6,7 +6,7 @@ import { FoodShell } from './FoodShell';
 import { FoodFilterSheet } from './FoodFilterSheet';
 import { useThumb } from './photos';
 import { BackHeader, Dialog } from '../../components/Layout';
-import { Button, FilterChips } from '../../components/Basics';
+import { Button } from '../../components/Basics';
 import { Icon } from '../../components/Icon';
 import { useFoodEntries } from '../../hooks/food';
 import { deleteFoodEntry } from '../../db/food';
@@ -15,18 +15,13 @@ import {
   countActiveFoodFilters,
   EMPTY_FOOD_FILTER,
   fmtBudget,
-  FOOD_CATEGORIES,
   FOOD_CATEGORY_LABEL,
-  foodAreasOf,
   shortAddress,
-  type FoodCategory,
   type FoodEntry,
   type FoodFilterCriteria,
 } from '../../domain/food';
 import { focusStyle } from '../../domain/guide';
 import { toast } from '../../store/ui';
-
-type Cat = FoodCategory | 'all';
 
 /** 回到 Gallery：资料库是从 Gallery 进来的，退一步就是 Gallery */
 export function backToGallery(nav: NavigateFunction): void {
@@ -42,11 +37,8 @@ export default function DatabasePage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [del, setDel] = useState<FoodEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const areas = foods ? foodAreasOf(foods) : [];
   const missingCount = foods ? foods.filter((f) => !f.area?.trim() || !(f.mustEat && f.mustEat.length)).length : 0;
   const activeCount = countActiveFoodFilters(filter);
-  const singleCat: Cat = filter.categories.length === 1 ? filter.categories[0] : 'all';
-  const singleArea = filter.areas.length === 1 ? filter.areas[0] : 'all';
   const list = foods ? applyFoodFilter(foods, filter, q) : [];
 
   const remove = async () => {
@@ -90,36 +82,6 @@ export default function DatabasePage() {
               </button>
             )}
           </div>
-          <FilterChips
-            options={[{ value: 'all' as Cat, label: '全部' }, ...FOOD_CATEGORIES.map((c) => ({ value: c.key as Cat, label: c.label }))]}
-            value={singleCat}
-            onChange={(c) => setFilter({ ...filter, categories: c === 'all' ? [] : [c] })}
-          />
-          {areas.length > 0 && (
-            <div className={d.areaBar} role="tablist" aria-label="按地区分区筛选">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filter.areas.length === 0}
-                className={`${d.areaChip} ${filter.areas.length === 0 ? d.areaChipOn : ''}`}
-                onClick={() => setFilter({ ...filter, areas: [] })}
-              >
-                全部地区
-              </button>
-              {areas.map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  role="tab"
-                  aria-selected={singleArea === a}
-                  className={`${d.areaChip} ${singleArea === a ? d.areaChipOn : ''}`}
-                  onClick={() => setFilter({ ...filter, areas: [a] })}
-                >
-                  {a}
-                </button>
-              ))}
-            </div>
-          )}
           {foods === undefined ? null : foods.length === 0 ? (
             <div className={d.empty}>
               <Icon name="Utensils" size="lg" />
