@@ -9,7 +9,7 @@ import { Button, FilterChips } from '../../components/Basics';
 import { Icon } from '../../components/Icon';
 import { useFoodEntries } from '../../hooks/food';
 import { deleteFoodEntry } from '../../db/food';
-import { filterFoods, fmtBudget, FOOD_CATEGORIES, FOOD_CATEGORY_LABEL, shortAddress, type FoodCategory, type FoodEntry } from '../../domain/food';
+import { filterFoods, fmtBudget, FOOD_CATEGORIES, FOOD_CATEGORY_LABEL, foodAreasOf, shortAddress, type FoodCategory, type FoodEntry } from '../../domain/food';
 import { focusStyle } from '../../domain/guide';
 import { toast } from '../../store/ui';
 
@@ -26,9 +26,12 @@ export default function DatabasePage() {
   const foods = useFoodEntries();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<Cat>('all');
+  const [area, setArea] = useState<string>('all');
   const [del, setDel] = useState<FoodEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const list = foods ? filterFoods(foods, cat, q) : [];
+  const areas = foods ? foodAreasOf(foods) : [];
+  const activeArea = area !== 'all' && areas.includes(area) ? area : 'all';
+  const list = foods ? filterFoods(foods, cat, q, activeArea) : [];
 
   const remove = async () => {
     if (!del) return;
@@ -52,7 +55,7 @@ export default function DatabasePage() {
           <div className={d.tools}>
             <label className={d.search}>
               <Icon name="Search" size="sm" />
-              <input type="search" enterKeyHint="search" placeholder="搜索美食、店名、地址…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜索美食" />
+              <input type="search" enterKeyHint="search" placeholder="搜索美食、地区、店名、地址…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜索美食" />
             </label>
             <Button className={d.addBtn} icon="Plus" onClick={() => nav('/food/database/new')}>
               新增
@@ -66,6 +69,31 @@ export default function DatabasePage() {
             value={cat}
             onChange={setCat}
           />
+          {areas.length > 0 && (
+            <div className={d.areaBar} role="tablist" aria-label="按地区分区筛选">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeArea === 'all'}
+                className={`${d.areaChip} ${activeArea === 'all' ? d.areaChipOn : ''}`}
+                onClick={() => setArea('all')}
+              >
+                全部地区
+              </button>
+              {areas.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeArea === a}
+                  className={`${d.areaChip} ${activeArea === a ? d.areaChipOn : ''}`}
+                  onClick={() => setArea(a)}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          )}
           {foods === undefined ? null : foods.length === 0 ? (
             <div className={d.empty}>
               <Icon name="Utensils" size="lg" />
@@ -128,6 +156,7 @@ function Row({ f, onEdit, onDelete }: { f: FoodEntry; onEdit: () => void; onDele
           </span>
           <span className={d.rowMeta}>
             <span className={d.tag}>{FOOD_CATEGORY_LABEL[f.category]}</span>
+            {f.area && <span className={d.tag}>{f.area}</span>}
             {budget && <span className={d.budget}>{budget}</span>}
           </span>
         </span>

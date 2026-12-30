@@ -11,7 +11,7 @@ import { boxOf, EASE, flipTiles, heroPose, HERO_REST, INFO_IN, liftBox, measureT
 import { Icon } from '../../components/Icon';
 import { useFoodEntries, useFoodTrip } from '../../hooks/food';
 import { useSettings } from '../../hooks/data';
-import { filterFoods, FOOD_CATEGORIES, FOOD_CATEGORY_LABEL, foodNavUrl, type FoodCategory, type FoodEntry } from '../../domain/food';
+import { filterFoods, FOOD_CATEGORIES, FOOD_CATEGORY_LABEL, foodAreasOf, foodNavUrl, type FoodCategory, type FoodEntry } from '../../domain/food';
 import { focusStyle } from '../../domain/guide';
 import { openExternal } from '../../links/openLink';
 
@@ -19,7 +19,7 @@ type Phase = 'gallery' | 'opening' | 'expanded' | 'switching' | 'closing';
 type Cat = FoodCategory | 'all';
 
 /** 离开再回来（例如去资料库）时恢复分类和滚动位置 */
-const memo: { cat: Cat; scroll: number } = { cat: 'all', scroll: 0 };
+const memo: { cat: Cat; area: string; scroll: number } = { cat: 'all', area: 'all', scroll: 0 };
 
 export default function GalleryPage() {
   const nav = useNavigate();
@@ -32,6 +32,7 @@ export default function GalleryPage() {
   const foodTrip = useFoodTrip();
   const settings = useSettings();
   const [cat, setCat] = useState<Cat>(entryParam ? 'all' : memo.cat);
+  const [area, setArea] = useState<string>(entryParam ? 'all' : memo.area);
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const [phase, setPhase] = useState<Phase>('gallery');
@@ -54,6 +55,8 @@ export default function GalleryPage() {
 
   const catRef = useRef(cat);
   catRef.current = cat;
+  const areaRef = useRef(area);
+  areaRef.current = area;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   // 卸载时取消未完成的动画；记住分类和滚动位置
@@ -61,6 +64,7 @@ export default function GalleryPage() {
     () => () => {
       tl.current?.cancel();
       memo.cat = catRef.current;
+      memo.area = areaRef.current;
       memo.scroll = layoutRef.current === 'gallery' ? scroller.current?.scrollTop ?? 0 : galleryScroll.current;
     },
     [],
@@ -81,6 +85,7 @@ export default function GalleryPage() {
     if (!target) return;
     openedEntry.current = entryParam;
     setCat('all');
+    setArea('all');
     setHeroId(target.id);
     setOutId(target.id);
     setHeroSrc(target.photoKey ? (cachedThumb(target.photoKey) ?? null) : null);
@@ -97,7 +102,9 @@ export default function GalleryPage() {
     };
   }, [entryParam, foods]);
 
-  const list = foods ? filterFoods(foods, cat, q) : [];
+  const areas = foods ? foodAreasOf(foods) : [];
+  const activeArea = area !== 'all' && areas.includes(area) ? area : 'all';
+  const list = foods ? filterFoods(foods, cat, q, activeArea) : [];
   const grid = list.filter((f) => f.id !== outId);
   const heroFood = heroId ? foods?.find((f) => f.id === heroId) : undefined;
 
@@ -350,11 +357,22 @@ export default function GalleryPage() {
     busy.current = false;
   };
 
-  // ———————— 分类切换：照片重新排列（FLIP），不闪白 ————————
+  // ———————— 分类 / 地区切换：照片重新排列（FLIP），不闪白 ————————
   const changeCat = (c: Cat) => {
     if (c === cat || busy.current || phase !== 'gallery') return;
     const before = measureTiles(scroller.current);
     flushSync(() => setCat(c));
+    if (scroller.current) scroller.current.scrollTop = 0;
+    if (reduceMotion()) return;
+    const t = newTimeline();
+    flipTiles(t, scroller.current!, before, { delay: 0, duration: 420, stagger: 10 });
+    void t.done().then(() => !t.cancelled && t.clear());
+  };
+
+  const changeArea = (a: string) => {
+    if (a === activeArea || busy.current || phase !== 'gallery') return;
+    const before = measureTiles(scroller.current);
+    flushSync(() => setArea(a));
     if (scroller.current) scroller.current.scrollTop = 0;
     if (reduceMotion()) return;
     const t = newTimeline();
@@ -372,8 +390,8 @@ export default function GalleryPage() {
 
   return (
     <FoodShell>
-      <div ref={page} className={g.page} data-layout={layout} data-phase={phase}>
-        {/* 顶部：标题、搜索、管理、分类（展开时淡出） */}
+      <div ref={page} className={g.page} data-layout={layout} data-phase={phase} data-has-areas={areas.length > 0 ? 'true' : undefined}>
+        {/* 顶部：标题、搜索、管理、分类、地区（展开时淡出） */}
         <header className={g.head} aria-hidden={layout !== 'gallery'}>
           {searching ? (
             <div className={g.searchRow}>
@@ -383,7 +401,7 @@ export default function GalleryPage() {
                   autoFocus
                   type="search"
                   enterKeyHint="search"
-                  placeholder="搜索美食、店名、地址…"
+                  placeholder="搜索美食、地区、店名、地址…"
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   aria-label="搜索美食"
@@ -429,6 +447,31 @@ export default function GalleryPage() {
               </button>
             ))}
           </div>
+          {areas.length > 0 && (
+            <div className={g.areaPills} role="tablist" aria-label="地点分区">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeArea === 'all'}
+                className={`${g.areaPill} ${activeArea === 'all' ? g.areaPillOn : ''}`}
+                onClick={() => changeArea('all')}
+              >
+                全部地区
+              </button>
+              {areas.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeArea === a}
+                  className={`${g.areaPill} ${activeArea === a ? g.areaPillOn : ''}`}
+                  onClick={() => changeArea(a)}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          )}
         </header>
 
         {/* 照片墙：初始全屏三列；展开后在下半屏，可单独滚动 */}
@@ -497,7 +540,7 @@ export default function GalleryPage() {
                 {heroFood.name}
               </h2>
               <span className={g.heroCat} data-txt="info" data-i="0">
-                {FOOD_CATEGORY_LABEL[heroFood.category]}
+                {heroFood.area ? `${FOOD_CATEGORY_LABEL[heroFood.category]} · ${heroFood.area}` : FOOD_CATEGORY_LABEL[heroFood.category]}
               </span>
             </div>
             <div className={g.heroInfo}>

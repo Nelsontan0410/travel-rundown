@@ -44,6 +44,7 @@ interface FormState {
   name: string;
   category: FoodCategory | '';
   restaurantName: string;
+  area: string;
   address: string;
   phone: string;
   currency: string;
@@ -57,6 +58,7 @@ const fromEntry = (f?: FoodEntry): FormState => ({
   name: f?.name ?? '',
   category: f?.category ?? '',
   restaurantName: f?.restaurantName ?? '',
+  area: f?.area ?? '',
   address: f?.address ?? '',
   phone: f?.phone ?? '',
   currency: f?.budget?.currency ?? '',
@@ -82,6 +84,7 @@ function toDraft(v: FormState, focus: Focus | undefined): Partial<FoodDraft> {
     name: v.name,
     category: (v.category || undefined) as FoodCategory | undefined,
     restaurantName: v.restaurantName,
+    area: v.area,
     address: v.address,
     phone: v.phone,
     description: v.description,
@@ -282,6 +285,9 @@ function FoodForm({ initial }: { initial?: FoodEntry }) {
               </div>
               <Field label="店名 *" error={errs.restaurantName}>
                 <TextInput value={v.restaurantName} maxLength={FOOD_LIMITS.restaurant} placeholder="例如：舒记粉店" aria-invalid={!!errs.restaurantName} onChange={(e) => set('restaurantName', e.target.value)} />
+              </Field>
+              <Field label="地区 / 分区（可选）" hint="例如：浅草、秋叶原、新宿、三街两巷，方便按地区筛选">
+                <TextInput value={v.area} maxLength={FOOD_LIMITS.area} placeholder="例如：秋叶原" onChange={(e) => set('area', e.target.value)} />
               </Field>
               <Field label="地址 *" error={errs.address} hint="完整地址，中英文、数字、符号都可以">
                 <textarea className={d.textarea} rows={2} value={v.address} maxLength={FOOD_LIMITS.address} placeholder="例如：广西南宁市兴宁区民生路 12 号" aria-invalid={!!errs.address} onChange={(e) => set('address', e.target.value)} />

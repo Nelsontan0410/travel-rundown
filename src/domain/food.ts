@@ -39,6 +39,8 @@ export interface FoodEntry {
   /** 照片在正方形格子里怎么摆（焦点 + 缩放），原图不裁 */
   photoFocus?: Focus;
   restaurantName: string;
+  /** 2026-12-30：地点分区 / 商圈（例如：浅草、秋叶原、新宿、三街两巷），用于分区筛选 */
+  area?: string;
   /** 完整地址文本（中英文、数字、符号都原样保存） */
   address: string;
   /** 电话：字符串，保留 + 号、国际区号和开头的 0 */
@@ -55,9 +57,9 @@ export interface FoodEntry {
 }
 
 /** 表单提交的内容（不含 id、时间、顺序、照片） */
-export type FoodDraft = Pick<FoodEntry, 'name' | 'category' | 'restaurantName' | 'address' | 'phone' | 'lat' | 'lng' | 'budget' | 'description' | 'photoFocus'>;
+export type FoodDraft = Pick<FoodEntry, 'name' | 'category' | 'restaurantName' | 'area' | 'address' | 'phone' | 'lat' | 'lng' | 'budget' | 'description' | 'photoFocus'>;
 
-export const FOOD_LIMITS = { name: 60, restaurant: 80, address: 300, phone: 40, description: 3000, entries: 2000 } as const;
+export const FOOD_LIMITS = { name: 60, restaurant: 80, area: 40, address: 300, phone: 40, description: 3000, entries: 2000 } as const;
 
 export const foodPhotoKeyPrefix = (id: string) => `food:${id}:`;
 
@@ -95,6 +97,7 @@ export function cleanFoodDraft(d: Partial<FoodDraft>): Partial<FoodDraft> {
     name: trimTo(d.name, FOOD_LIMITS.name),
     category: d.category,
     restaurantName: trimTo(d.restaurantName, FOOD_LIMITS.restaurant),
+    area: trimTo(d.area, FOOD_LIMITS.area),
     address: trimTo(d.address, FOOD_LIMITS.address),
     phone: trimTo(d.phone, FOOD_LIMITS.phone),
     description: (d.description ?? '').replace(/\r\n?/g, '\n').trim().slice(0, FOOD_LIMITS.description) || undefined,
@@ -130,15 +133,31 @@ export function shortAddress(a: string): string {
 
 const norm = (s?: string) => (s ?? '').toLowerCase().replace(/\s+/g, '');
 
-/** 搜索：美食名称、分类、店名、地址 */
+/** 搜索：美食名称、分类、地区、店名、地址 */
 export function matchFood(f: FoodEntry, q: string): boolean {
   const k = norm(q);
   if (!k) return true;
-  return [f.name, FOOD_CATEGORY_LABEL[f.category], f.restaurantName, f.address].some((s) => norm(s).includes(k));
+  return [f.name, FOOD_CATEGORY_LABEL[f.category], f.area, f.restaurantName, f.address].some((s) => norm(s).includes(k));
 }
 
-export function filterFoods(list: FoodEntry[], category: FoodCategory | 'all', q = ''): FoodEntry[] {
-  return sortFoods(list).filter((f) => (category === 'all' || f.category === category) && matchFood(f, q));
+/** 收集当前列表里出现过的所有地点分区（去重、按出现顺序） */
+export function foodAreasOf(list: Pick<FoodEntry, 'area'>[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const f of list) {
+    const a = f.area?.trim();
+    if (a && !seen.has(a)) {
+      seen.add(a);
+      out.push(a);
+    }
+  }
+  return out;
+}
+
+export function filterFoods(list: FoodEntry[], category: FoodCategory | 'all', q = '', area = 'all'): FoodEntry[] {
+  return sortFoods(list).filter(
+    (f) => (category === 'all' || f.category === category) && (area === 'all' || (f.area?.trim() ?? '') === area) && matchFood(f, q),
+  );
 }
 
 /** 新加的在前；同一顺序按建立时间 */

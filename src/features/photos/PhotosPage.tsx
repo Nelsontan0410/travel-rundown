@@ -14,7 +14,7 @@ import { addPhotoTheme, savePhotoCategories } from '../../db/photoSpots';
 import { PHOTO_ACCEPT } from '../../lib/photo';
 import { toast } from '../../store/ui';
 import { uuid } from '../../db/uuid';
-import type { PhotoSpotCategory, PhotoTheme } from '../../domain/photoSpots';
+import { photoThemeAreasOf, type PhotoSpotCategory, type PhotoTheme } from '../../domain/photoSpots';
 
 function ThemeCover({ photoKey, alt }: { photoKey?: string; alt: string }) {
   const url = useBlobUrl(photoKey, true);
@@ -44,6 +44,7 @@ export default function PhotosPage() {
   const zone = usePhotoZone(tripId);
 
   const [catFilter, setCatFilter] = useState<string>('all');
+  const [areaFilter, setAreaFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'todo' | 'done'>('all');
   const [query, setQuery] = useState('');
 
@@ -51,6 +52,7 @@ export default function PhotosPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState('');
   const [catId, setCatId] = useState('');
+  const [area, setArea] = useState('');
   const [coverKey, setCoverKey] = useState<string | undefined>(undefined);
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
@@ -63,6 +65,8 @@ export default function PhotosPage() {
   const [newCatName, setNewCatName] = useState('');
 
   const catMap = useMemo(() => new Map((zone?.categories ?? []).map((c) => [c.key, c.label])), [zone?.categories]);
+  const areas = useMemo(() => (zone ? photoThemeAreasOf(zone.themes) : []), [zone]);
+  const activeArea = areaFilter !== 'all' && areas.includes(areaFilter) ? areaFilter : 'all';
 
   const spotsByTheme = useMemo(() => {
     const m = new Map<string, { total: number; shot: number; fallbackPhoto?: string }>();
@@ -83,16 +87,23 @@ export default function PhotosPage() {
     const q = query.trim().toLowerCase();
     return zone.themes.filter((t) => {
       if (catFilter !== 'all' && t.category !== catFilter) return false;
+      if (activeArea !== 'all' && (t.area?.trim() ?? '') !== activeArea) return false;
       const st = spotsByTheme.get(t.id) ?? { total: 0, shot: 0 };
       if (statusFilter === 'done' && (st.total === 0 || st.shot < st.total)) return false;
       if (statusFilter === 'todo' && st.total > 0 && st.shot >= st.total) return false;
       if (q) {
         const spotHit = zone.spots.some((x) => x.themeId === t.id && x.name.toLowerCase().includes(q));
-        if (!t.name.toLowerCase().includes(q) && !(t.address ?? '').toLowerCase().includes(q) && !spotHit) return false;
+        if (
+          !t.name.toLowerCase().includes(q) &&
+          !(t.area ?? '').toLowerCase().includes(q) &&
+          !(t.address ?? '').toLowerCase().includes(q) &&
+          !spotHit
+        )
+          return false;
       }
       return true;
     });
-  }, [zone, catFilter, statusFilter, query, spotsByTheme]);
+  }, [zone, catFilter, activeArea, statusFilter, query, spotsByTheme]);
 
   if (!tripId || zone === null) {
     return (
@@ -117,6 +128,7 @@ export default function PhotosPage() {
   const openAddTheme = () => {
     setName('');
     setCatId(catFilter !== 'all' ? catFilter : (zone.categories[0]?.key ?? 'landmark'));
+    setArea(activeArea !== 'all' ? activeArea : '');
     setCoverKey(undefined);
     setAddress('');
     setNote('');
@@ -140,6 +152,7 @@ export default function PhotosPage() {
     const id = await addPhotoTheme(zone.trip.id, {
       name: name.trim(),
       category: catId || zone.categories[0]?.key || 'landmark',
+      area: area.trim() || undefined,
       coverKey,
       address: address.trim() || undefined,
       note: note.trim() || undefined,
@@ -242,6 +255,28 @@ export default function PhotosPage() {
           </button>
         </div>
 
+        {areas.length > 0 && (
+          <div className={s.catRow} role="tablist" aria-label="按地区分区筛选">
+            <button
+              type="button"
+              className={`${s.catChip} ${activeArea === 'all' ? s.catChipActive : ''}`}
+              onClick={() => setAreaFilter('all')}
+            >
+              全部地区
+            </button>
+            {areas.map((a) => (
+              <button
+                key={a}
+                type="button"
+                className={`${s.catChip} ${activeArea === a ? s.catChipActive : ''}`}
+                onClick={() => setAreaFilter(a)}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className={s.filterBar}>
           <div className={s.searchWrap}>
             <span className={s.searchIcon}>
@@ -250,7 +285,7 @@ export default function PhotosPage() {
             <input
               type="search"
               className={s.searchInput}
-              placeholder="搜主题或具体机位名…"
+              placeholder="搜主题、地区或具体机位名…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -306,7 +341,7 @@ export default function PhotosPage() {
                   <div className={s.cardBody}>
                     <span className={s.cardTitle}>{t.name}</span>
                     <span className={s.cardMeta}>
-                      {t.address || (st.total ? `共 ${st.total} 个机位` : '点击进入添加机位')}
+                      {[t.area, t.address].filter(Boolean).join(' · ') || (st.total ? `共 ${st.total} 个机位` : '点击进入添加机位')}
                     </span>
                   </div>
                 </button>
@@ -321,15 +356,20 @@ export default function PhotosPage() {
             <Field label="主题名称" hint="例如：浅草寺、涩谷天空、清水寺">
               <TextInput value={name} placeholder="例如：浅草寺" onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label="所属分类">
-              <select className={p.select} value={catId} onChange={(e) => setCatId(e.target.value)}>
-                {zone.categories.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <div className={s.twoCol}>
+              <Field label="所属分类">
+                <select className={p.select} value={catId} onChange={(e) => setCatId(e.target.value)}>
+                  {zone.categories.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="地区 / 分区（可选）">
+                <TextInput value={area} placeholder="例如：浅草、涩谷" onChange={(e) => setArea(e.target.value)} />
+              </Field>
+            </div>
             <Field label="主题封面图（可选）" hint="不上传时会自动使用第一个机位的参考样片">
               <div className={s.photoPick}>
                 <PhotoPickPreview photoKey={coverKey} />

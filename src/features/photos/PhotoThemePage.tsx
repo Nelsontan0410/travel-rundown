@@ -105,6 +105,7 @@ export default function PhotoThemePage() {
   const [themeEditOpen, setThemeEditOpen] = useState(false);
   const [tName, setTName] = useState('');
   const [tCat, setTCat] = useState('');
+  const [tArea, setTArea] = useState('');
   const [tCover, setTCover] = useState<string | undefined>(undefined);
   const [tAddr, setTAddr] = useState('');
   const [tNote, setTNote] = useState('');
@@ -214,6 +215,7 @@ export default function PhotoThemePage() {
   const openThemeEdit = () => {
     setTName(theme.name);
     setTCat(theme.category);
+    setTArea(theme.area ?? '');
     setTCover(theme.coverKey);
     setTAddr(theme.address ?? '');
     setTNote(theme.note ?? '');
@@ -237,6 +239,7 @@ export default function PhotoThemePage() {
     await updatePhotoTheme(theme.id, {
       name: tName.trim(),
       category: tCat || theme.category,
+      area: tArea.trim(),
       coverKey: tCover,
       address: tAddr.trim() || undefined,
       note: tNote.trim() || undefined,
@@ -645,15 +648,20 @@ export default function PhotoThemePage() {
             <Field label="主题名称">
               <TextInput value={tName} onChange={(e) => setTName(e.target.value)} />
             </Field>
-            <Field label="所属分类">
-              <select className={p.select} value={tCat} onChange={(e) => setTCat(e.target.value)}>
-                {categories.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <div className={s.twoCol}>
+              <Field label="所属分类">
+                <select className={p.select} value={tCat} onChange={(e) => setTCat(e.target.value)}>
+                  {categories.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="地区 / 分区（可选）">
+                <TextInput value={tArea} placeholder="例如：浅草、涩谷" onChange={(e) => setTArea(e.target.value)} />
+              </Field>
+            </div>
             <Field label="主题封面图（可选）">
               <div className={s.photoPick}>
                 <div className={s.photoPreview}>

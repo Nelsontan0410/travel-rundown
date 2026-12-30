@@ -38,6 +38,8 @@ export interface PhotoTheme {
   tripId: string;
   name: string;
   category: string;
+  /** 2026-12-30：地点分区 / 商圈（例如：浅草、涩谷、小樽），用于分区筛选 */
+  area?: string;
   coverKey?: string;
   address?: string;
   note?: string;
@@ -76,7 +78,7 @@ export interface PhotoSpot {
   updatedAt: string;
 }
 
-export type PhotoThemeDraft = Pick<PhotoTheme, 'name' | 'category' | 'address' | 'note' | 'coverKey'>;
+export type PhotoThemeDraft = Pick<PhotoTheme, 'name' | 'category' | 'area' | 'address' | 'note' | 'coverKey'>;
 export type PhotoSpotDraft = Pick<
   PhotoSpot,
   'name' | 'refPhotoKey' | 'shotPhotoKey' | 'shot' | 'address' | 'lat' | 'lng' | 'bestTime' | 'timeNote' | 'standingTip' | 'focal' | 'poseTip' | 'ticketNote'
@@ -86,6 +88,19 @@ export function categoriesOfTrip(custom?: PhotoSpotCategory[]): PhotoSpotCategor
   if (!custom?.length) return DEFAULT_PHOTO_CATEGORIES;
   const cleaned = custom.filter((c) => c.key.trim() && c.label.trim());
   return cleaned.length ? cleaned : DEFAULT_PHOTO_CATEGORIES;
+}
+
+export function photoThemeAreasOf(list: Pick<PhotoTheme, 'area'>[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of list) {
+    const a = t.area?.trim();
+    if (a && !seen.has(a)) {
+      seen.add(a);
+      out.push(a);
+    }
+  }
+  return out;
 }
 
 export function sortThemes(list: PhotoTheme[]): PhotoTheme[] {

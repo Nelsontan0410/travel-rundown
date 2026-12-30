@@ -285,3 +285,129 @@
 .photoLinkTitle { font-size: var(--fs-small); font-weight: var(--fw-card); color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photoLinkSub { font-size: var(--fs-caption); color: var(--color-text-2); }
 
+/* 2026-12-30：美食 / 机位专区联动卡片与筛选选择器 */
+.zoneBannerRow {
+  margin-top: var(--space-3);
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.zoneBannerRow .photoLinkBanner { margin-top: 0; flex: 1; min-width: 0; }
+.zoneSwitchBtn {
+  flex: 0 0 auto;
+  min-width: 56px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-accent-text);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.zoneSwitchBtn:hover { border-color: var(--color-accent); }
+
+.linkedCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid var(--color-accent);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+.linkedCardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.linkedCardActions {
+  display: flex;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-w) solid var(--color-hairline);
+}
+.linkedCardActions > * { flex: 1; }
+.linkedCardHint {
+  font-size: var(--fs-caption);
+  color: var(--color-text-2);
+}
+
+.pickerBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.pickerSearch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 44px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--grad-inset);
+  box-shadow: var(--shadow-inset);
+  color: var(--color-text-3);
+}
+.pickerSearch input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: var(--fs-body);
+  color: var(--color-text);
+}
+.pickerChips {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.pickerChips::-webkit-scrollbar { display: none; }
+.pickerChip {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  border: var(--border-w) solid var(--color-border);
+  background: var(--color-surface);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--color-text-2);
+  white-space: nowrap;
+}
+.pickerChipOn {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-leather);
+}
+.pickerItemTitle {
+  display: block;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.pickerEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+  font-size: var(--fs-small);
+  color: var(--color-text-2);
+}
+.pickerFooter {
+  padding-top: var(--space-2);
+  border-top: var(--border-w) solid var(--color-hairline);
+}
+

@@ -48,6 +48,7 @@ export async function addPhotoTheme(tripId: string, draft: PhotoThemeDraft): Pro
       tripId,
       name,
       category,
+      ...(trim(draft.area) ? { area: trim(draft.area) } : {}),
       ...(trim(draft.coverKey) ? { coverKey: trim(draft.coverKey) } : {}),
       ...(trim(draft.address) ? { address: trim(draft.address) } : {}),
       ...(trim(draft.note) ? { note: trim(draft.note) } : {}),
@@ -70,6 +71,10 @@ export async function updatePhotoTheme(id: string, patch: Partial<PhotoThemeDraf
     category: patch.category !== undefined ? patch.category.trim() || cur.category : cur.category,
     updatedAt: now(),
   };
+  if (patch.area !== undefined) {
+    if (patch.area.trim()) next.area = patch.area.trim();
+    else delete next.area;
+  }
   if (patch.coverKey !== undefined) {
     if (patch.coverKey) next.coverKey = patch.coverKey;
     else delete next.coverKey;

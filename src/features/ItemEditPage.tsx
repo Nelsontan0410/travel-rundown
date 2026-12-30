@@ -8,14 +8,18 @@ import { TripThemeScope } from '../components/TripTheme';
 import { Screen, BackHeader, Dialog } from '../components/Layout';
 import { Button, FilterChips, SectionTitle } from '../components/Basics';
 import { Field, SwitchRow, TextInput } from '../components/Form';
+import { Icon } from '../components/Icon';
 import { ItemPhotoEditor } from '../components/ItemPhotos';
 import { ItemLinksEditor } from '../components/ItemLinks';
+import { FoodPickerSheet, PhotoThemePickerSheet } from './ZonePickerSheet';
 import { db } from '../db/schema';
 import { addItem, deleteItem, moveItem, updateItem, type ItemPatch } from '../db/repo';
 import { useTripData } from '../hooks/data';
 import { usePhotoZone } from '../hooks/photoSpots';
 import { useFoodEntries } from '../hooks/food';
 import { fmtMonthDay, parseMoney, SEP } from '../domain/format';
+import { FOOD_CATEGORY_LABEL, shortAddress, type FoodEntry } from '../domain/food';
+import type { PhotoTheme } from '../domain/photoSpots';
 import { MEAL_LABEL, TYPE_LABEL } from '../domain/rules';
 import { toast } from '../store/ui';
 import type { BookingStatus, Item, ItemLink, ItemType, MealKind } from '../domain/types';
@@ -152,6 +156,8 @@ export default function ItemEditPage() {
   const [f, setF] = useState<Form | null>(null);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
+  const [foodPickerOpen, setFoodPickerOpen] = useState(false);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const isNew = !itemId;
 
   useEffect(() => {
@@ -171,6 +177,35 @@ export default function ItemEditPage() {
       <TextInput type={opts.type ?? 'text'} value={f[k] as string} placeholder={opts.placeholder} onChange={(e) => set(k, e.target.value as never)} />
     </Field>
   );
+
+  const linkedFood = f.type === 'meal' && f.foodEntryId ? (foodEntries ?? []).find((fe) => fe.id === f.foodEntryId) : undefined;
+  const linkedTheme = f.type === 'spot' && f.photoThemeId ? (photoZone?.themes ?? []).find((t) => t.id === f.photoThemeId) : undefined;
+  const isZoneLocked = !!linkedFood || !!linkedTheme;
+  const photoCatLabel = linkedTheme ? photoZone?.categories.find((c) => c.key === linkedTheme.category)?.label : undefined;
+
+  const applyFoodEntry = (fe: FoodEntry) => {
+    const title = fe.restaurantName && fe.restaurantName !== fe.name ? `${fe.restaurantName} · ${fe.name}` : fe.name;
+    setF({
+      ...f,
+      foodEntryId: fe.id,
+      title,
+      placeName: fe.restaurantName || fe.name,
+      address: fe.address,
+    });
+    setErr('');
+  };
+
+  const applyPhotoTheme = (th: PhotoTheme) => {
+    setF({
+      ...f,
+      photoThemeId: th.id,
+      title: th.name,
+      placeName: th.name,
+      address: th.address ?? '',
+    });
+    setErr('');
+  };
+
   const save = async () => {
     if (!f.title.trim()) return setErr('标题不能空着');
     if (f.end && !f.start) return setErr('有结束时间时也要填开始时间');
@@ -210,9 +245,97 @@ export default function ItemEditPage() {
         >
           <SectionTitle first>基本</SectionTitle>
           <FilterChips options={TYPES} value={f.type} onChange={(v) => set('type', v)} />
-          <Field label="标题" error={err || undefined}>
-            <TextInput value={f.title} placeholder="例如：小樽运河" onChange={(e) => { set('title', e.target.value); setErr(''); }} />
-          </Field>
+
+          {f.type === 'meal' &&
+            (linkedFood ? (
+              <div className={p.linkedCard}>
+                <div className={p.linkedCardHead}>
+                  <span className={p.photoLinkTile}>
+                    <Icon name="Utensils" size="sm" />
+                  </span>
+                  <span className={p.photoLinkText}>
+                    <span className={p.photoLinkTitle}>{linkedFood.name}</span>
+                    <span className={p.photoLinkSub}>
+                      {[
+                        FOOD_CATEGORY_LABEL[linkedFood.category],
+                        linkedFood.area,
+                        linkedFood.restaurantName !== linkedFood.name ? linkedFood.restaurantName : '',
+                        linkedFood.address ? shortAddress(linkedFood.address) : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                </div>
+                <span className={p.linkedCardHint}>已固定关联美食专区，标题与地点自动同步，无需手动填写</span>
+                <div className={p.linkedCardActions}>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setFoodPickerOpen(true)}>
+                    更换美食
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => set('foodEntryId', '')}>
+                    解除关联
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className={p.photoLinkBanner} onClick={() => setFoodPickerOpen(true)}>
+                <span className={p.photoLinkLeft}>
+                  <span className={p.photoLinkTile}>
+                    <Icon name="Utensils" size="sm" />
+                  </span>
+                  <span className={p.photoLinkText}>
+                    <span className={p.photoLinkTitle}>从美食专区直接选择</span>
+                    <span className={p.photoLinkSub}>支持按分类与地区分区筛选 · 选好即固定，免手动填写</span>
+                  </span>
+                </span>
+                <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
+              </button>
+            ))}
+
+          {f.type === 'spot' &&
+            (linkedTheme ? (
+              <div className={p.linkedCard}>
+                <div className={p.linkedCardHead}>
+                  <span className={p.photoLinkTile}>
+                    <Icon name="Camera" size="sm" />
+                  </span>
+                  <span className={p.photoLinkText}>
+                    <span className={p.photoLinkTitle}>{linkedTheme.name}</span>
+                    <span className={p.photoLinkSub}>
+                      {[photoCatLabel, linkedTheme.area, linkedTheme.address].filter(Boolean).join(' · ') || '已关联拍照机位主题'}
+                    </span>
+                  </span>
+                </div>
+                <span className={p.linkedCardHint}>已固定关联拍照机位专区，标题与地点自动同步，无需手动填写</span>
+                <div className={p.linkedCardActions}>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setPhotoPickerOpen(true)}>
+                    更换机位主题
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => set('photoThemeId', '')}>
+                    解除关联
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className={p.photoLinkBanner} onClick={() => setPhotoPickerOpen(true)}>
+                <span className={p.photoLinkLeft}>
+                  <span className={p.photoLinkTile}>
+                    <Icon name="Camera" size="sm" />
+                  </span>
+                  <span className={p.photoLinkText}>
+                    <span className={p.photoLinkTitle}>从拍照机位专区直接选择</span>
+                    <span className={p.photoLinkSub}>支持按分类与地区分区筛选 · 选好即固定，免手动填写</span>
+                  </span>
+                </span>
+                <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
+              </button>
+            ))}
+
+          {!isZoneLocked && (
+            <Field label="标题" error={err || undefined}>
+              <TextInput value={f.title} placeholder="例如：小樽运河" onChange={(e) => { set('title', e.target.value); setErr(''); }} />
+            </Field>
+          )}
           <Field label="哪一天">
             <select className={p.select} value={f.dayId} onChange={(e) => set('dayId', e.target.value)}>
               {td.days.map((d) => (
@@ -235,13 +358,17 @@ export default function ItemEditPage() {
             </Field>
           )}
 
-          <SectionTitle>{isTransport ? '起点' : '地点'}</SectionTitle>
-          <div className={p.editRow}>
-            {text('placeName', '名称', { placeholder: '中文或常用名' })}
-            {text('placeLocal', '当地语言名称', { placeholder: '例如：小樽運河' })}
-          </div>
-          {text('address', '地址')}
-          {text('localAddress', '当地语言地址', { hint: '给司机看的地址卡会用这一行' })}
+          {!isZoneLocked && (
+            <>
+              <SectionTitle>{isTransport ? '起点' : '地点'}</SectionTitle>
+              <div className={p.editRow}>
+                {text('placeName', '名称', { placeholder: '中文或常用名' })}
+                {text('placeLocal', '当地语言名称', { placeholder: '例如：小樽運河' })}
+              </div>
+              {text('address', '地址')}
+              {text('localAddress', '当地语言地址', { hint: '给司机看的地址卡会用这一行' })}
+            </>
+          )}
           {isTransport && (
             <>
               <SectionTitle>终点</SectionTitle>
@@ -284,7 +411,7 @@ export default function ItemEditPage() {
               </div>
             </>
           )}
-          {(f.type === 'spot' || f.type === 'meal') && (
+          {!isZoneLocked && (f.type === 'spot' || f.type === 'meal') && (
             <Field label={f.type === 'meal' ? '必吃（一行一项）' : '必逛 / 必体验（一行一项）'} hint="已勾选的项目，文字不变就会保留勾选">
               <textarea className={p.textarea} rows={4} value={f.mustDo} onChange={(e) => set('mustDo', e.target.value)} />
             </Field>
@@ -295,30 +422,6 @@ export default function ItemEditPage() {
           <Field label="参考链接（小红书 / 攻略等）" hint="附封面图和标题，详情页以卡片画廊展示，点击直接跳转">
             <ItemLinksEditor links={f.links} onChange={(links) => set('links', links)} />
           </Field>
-          {f.type === 'spot' && (
-            <Field label="关联拍照机位主题（可选）" hint="关联后，行程详情页可一键直达该主题的机位清单并一键返回">
-              <select className={p.select} value={f.photoThemeId} onChange={(e) => set('photoThemeId', e.target.value)}>
-                <option value="">不关联特定主题（详情页仍可进入机位专区）</option>
-                {(photoZone?.themes ?? []).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          {f.type === 'meal' && (
-            <Field label="关联美食专区（可选）" hint="关联后，行程详情页可一键直达美食专区里的这道美食并一键返回">
-              <select className={p.select} value={f.foodEntryId} onChange={(e) => set('foodEntryId', e.target.value)}>
-                <option value="">不关联特定美食（详情页仍可进入美食专区）</option>
-                {(foodEntries ?? []).map((fe) => (
-                  <option key={fe.id} value={fe.id}>
-                    {fe.restaurantName && fe.restaurantName !== fe.name ? `${fe.name}${SEP}${fe.restaurantName}` : fe.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
 
           <SectionTitle>预订</SectionTitle>
           {text('bookingRef', '预订编号')}
@@ -334,7 +437,7 @@ export default function ItemEditPage() {
           <Field label="备注">
             <textarea className={p.textarea} rows={3} value={f.note} onChange={(e) => set('note', e.target.value)} />
           </Field>
-          {text('navUrl', '导航链接（可选）', { placeholder: 'https://', hint: '一般不用填，App 会按地点自动生成导航' })}
+          {!isZoneLocked && text('navUrl', '导航链接（可选）', { placeholder: 'https://', hint: '一般不用填，App 会按地点自动生成导航' })}
           {f.meta.map(([k, v], i) => (
             <div key={i} className={p.editRow}>
               <Field label="名称">
@@ -368,6 +471,26 @@ export default function ItemEditPage() {
             </>
           )}
         </form>
+        <FoodPickerSheet
+          open={foodPickerOpen}
+          onClose={() => setFoodPickerOpen(false)}
+          foods={foodEntries ?? []}
+          selectedId={f.foodEntryId || undefined}
+          onSelect={applyFoodEntry}
+          onClear={() => set('foodEntryId', '')}
+          onGoZone={() => nav('/food/database/new')}
+        />
+        <PhotoThemePickerSheet
+          open={photoPickerOpen}
+          onClose={() => setPhotoPickerOpen(false)}
+          themes={photoZone?.themes ?? []}
+          spots={photoZone?.spots ?? []}
+          categories={photoZone?.categories ?? []}
+          selectedId={f.photoThemeId || undefined}
+          onSelect={applyPhotoTheme}
+          onClear={() => set('photoThemeId', '')}
+          onGoZone={() => nav('/photos')}
+        />
         <Dialog
           open={confirmDel}
           onClose={() => setConfirmDel(false)}

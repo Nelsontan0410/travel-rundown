@@ -64,6 +64,16 @@
 .pill:active { transform: scale(0.95); }
 .pillOn { background: var(--grad-btn-primary); border-color: var(--color-primary); color: var(--color-on-leather); box-shadow: var(--shadow-btn-primary); }
 
+.page[data-has-areas='true'] { --head-h: calc(var(--safe-top) + 160px); }
+.areaPills { display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; margin: var(--space-1) calc(-1 * var(--page-x)) 0; padding: 2px var(--page-x) 2px; }
+.areaPills::-webkit-scrollbar { display: none; }
+.areaPill {
+  flex: 0 0 auto; height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-full);
+  border: var(--border-w) solid var(--color-border); background: color-mix(in srgb, var(--color-surface) 75%, transparent);
+  font-size: var(--fs-caption); font-weight: 600; color: var(--color-text-2); white-space: nowrap;
+}
+.areaPillOn { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-leather); }
+
 /* ———————— 照片墙 ———————— */
 .scroller {
   position: absolute; inset: 0; z-index: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;

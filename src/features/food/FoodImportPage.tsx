@@ -107,6 +107,7 @@ export default function FoodImportPage() {
                             </span>
                             <span className={d.rowMeta}>
                               <span className={d.tag}>{FOOD_CATEGORY_LABEL[r.draft.category]}</span>
+                              {r.draft.area && <span className={d.tag}>{r.draft.area}</span>}
                               {r.draft.budget && <span className={d.budget}>{fmtBudget(r.draft.budget)}</span>}
                               {r.dup && <span className={d.warn}>已有这家，默认不导入</span>}
                               {r.warnings.map((w) => (

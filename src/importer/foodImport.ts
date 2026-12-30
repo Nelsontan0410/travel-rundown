@@ -25,6 +25,7 @@ ${have.length ? `\n这些我已经有了，请不要重复：${have.join('、')}
 
 ## 美食名称
 - 分类: 主食类 / 小吃类 / 饮料类 / 宵夜类（只能选一个）
+- 地区: 所在地点分区或商圈（简短 2–6 字，如 浅草 / 秋叶原 / 新宿 / 三街两巷）
 - 店名: 高德地图上的准确店名，分店要带分店名，例如 甘家界柠檬鸭(三街两巷水街店)
 - 地址: 完整地址，从省 / 市写起，例如 广西壮族自治区南宁市西乡塘区永宁街华兴里1-4号
 - 电话:
@@ -35,8 +36,9 @@ ${have.length ? `\n这些我已经有了，请不要重复：${have.join('、')}
 1. 店名和地址要和高德地图上显示的完全一致（我会拿店名去高德搜索导航）。你不确定的店名、地址、电话一律留空，不要编造，也不要用「附近」「某某路一带」这类模糊说法。
 2. 能联网搜索就先搜索确认店还在营业、地址没变；已经倒闭的不要推荐。
 3. 「美食名称」写菜名或小吃名（如 柠檬鸭、老友粉），不是店名。同一家店有两样招牌，写成两段。
-4. 预算只写数字范围和币种代码（CNY、MYR、SGD、HKD、TWD、JPY、KRW、THB、USD、EUR）；不确定就留空。
-5. 每个字段只写一行，不要加粗，不要加链接，不要加序号。`;
+4. 「地区」写最常用的片区/商圈名（同一片区尽量用统一叫法，方便按地区筛选），不确定就留空。
+5. 预算只写数字范围和币种代码（CNY、MYR、SGD、HKD、TWD、JPY、KRW、THB、USD、EUR）；不确定就留空。
+6. 每个字段只写一行，不要加粗，不要加链接，不要加序号。`;
 }
 
 export type FoodWarning = 'noCategory' | 'noShop' | 'noAddress';
@@ -59,10 +61,16 @@ export const FOOD_WARNING_TEXT: Record<FoodWarning, string> = {
   noAddress: '没写地址，导航用不了',
 };
 
-const FIELD: Record<string, 'category' | 'shop' | 'address' | 'phone' | 'budget' | 'desc'> = {
+const FIELD: Record<string, 'category' | 'area' | 'shop' | 'address' | 'phone' | 'budget' | 'desc'> = {
   分类: 'category',
   类别: 'category',
   类型: 'category',
+  地区: 'area',
+  分区: 'area',
+  区域: 'area',
+  商圈: 'area',
+  片区: 'area',
+  地点分区: 'area',
   店名: 'shop',
   餐厅: 'shop',
   商家: 'shop',
@@ -165,7 +173,7 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
   const foods: ParsedFood[] = [];
   const skipped: string[] = [];
   for (const b of blocks) {
-    const f: Partial<Record<'category' | 'shop' | 'address' | 'phone' | 'budget' | 'desc', string>> = {};
+    const f: Partial<Record<'category' | 'area' | 'shop' | 'address' | 'phone' | 'budget' | 'desc', string>> = {};
     let last: keyof typeof f | undefined;
     for (const raw of b.body) {
       const m = raw.match(/^\s*(?:[-*•·]\s*)?\**\s*([一-鿿A-Za-z]{1,6})\s*\**\s*[:：]\s*(.*)$/);
@@ -185,6 +193,7 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
     const warnings: FoodWarning[] = [];
     const category = (f.category && categoryOf(f.category)) || undefined;
     if (!category) warnings.push('noCategory');
+    const area = f.area && !isBlank(f.area) ? Array.from(f.area.trim()).slice(0, FOOD_LIMITS.area).join('') : undefined;
     const shop = f.shop && !isBlank(f.shop) ? f.shop : '';
     if (!shop) warnings.push('noShop');
     const address = f.address && !isBlank(f.address) ? f.address : '';
@@ -195,6 +204,7 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
       name,
       category: category ?? 'snack',
       restaurantName: Array.from(shop || name).slice(0, FOOD_LIMITS.restaurant).join(''),
+      ...(area ? { area } : {}),
       address: Array.from(address).slice(0, FOOD_LIMITS.address).join(''),
       ...(phone ? { phone: Array.from(phone).slice(0, FOOD_LIMITS.phone).join('') } : {}),
       ...(budget ? { budget } : {}),

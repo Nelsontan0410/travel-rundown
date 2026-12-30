@@ -43,7 +43,10 @@ import { AddressCardSheet } from '../components/AddressCard';
 import { addressCard } from '../domain/address';
 import { translateUrl } from '../links/linkLabel';
 import { AddDocSheet } from './AddDoc';
+import { FoodPickerSheet, PhotoThemePickerSheet } from './ZonePickerSheet';
 import SourceSheet from '../components/SourceSheet';
+import type { FoodEntry } from '../domain/food';
+import type { PhotoTheme } from '../domain/photoSpots';
 import type { Item, ItemPhotoLayout, ItemSectionId, Place } from '../domain/types';
 
 function placeLines(pl: Place, city?: string): string[] {
@@ -87,6 +90,8 @@ export default function ItemPage() {
   const [srcOpen, setSrcOpen] = useState(false);
   const [show, setShow] = useState(false);
   const [addrOpen, setAddrOpen] = useState(false);
+  const [foodPickerOpen, setFoodPickerOpen] = useState(false);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoAdjusting, setPhotoAdjusting] = useState(false);
   const [draftScale, setDraftScale] = useState<number | null>(null);
@@ -372,6 +377,27 @@ export default function ItemPage() {
     if (linkedFood) nav(`/food?entry=${encodeURIComponent(linkedFood.id)}&from=${from}`);
     else nav(`/food?from=${from}`);
   };
+  const handlePickFood = (fe: FoodEntry) => {
+    const title = fe.restaurantName && fe.restaurantName !== fe.name ? `${fe.restaurantName} · ${fe.name}` : fe.name;
+    void updateItem(item.id, {
+      foodEntryId: fe.id,
+      title,
+      place: { ...item.place, name: fe.restaurantName || fe.name, address: fe.address },
+    }).then(() => toast(`已关联「${fe.name}」`));
+  };
+  const handleClearFood = () => {
+    void updateItem(item.id, { foodEntryId: undefined }).then(() => toast('已解除美食关联'));
+  };
+  const handlePickPhotoTheme = (th: PhotoTheme) => {
+    void updateItem(item.id, {
+      photoThemeId: th.id,
+      title: th.name,
+      place: { ...item.place, name: th.name, ...(th.address ? { address: th.address } : {}) },
+    }).then(() => toast(`已关联「${th.name}」`));
+  };
+  const handleClearPhotoTheme = () => {
+    void updateItem(item.id, { photoThemeId: undefined }).then(() => toast('已解除机位关联'));
+  };
 
   const layout = item.photoLayout;
   const liveScale = draftScale ?? layout?.scale ?? 100;
@@ -501,47 +527,57 @@ export default function ItemPage() {
         </div>
 
         {item.type === 'spot' && (
-          <button type="button" className={p.photoLinkBanner} onClick={openPhotoSpots}>
-            <span className={p.photoLinkLeft}>
-              <span className={p.photoLinkTile}>
-                <Icon name="Camera" size="sm" />
-              </span>
-              <span className={p.photoLinkText}>
-                <span className={p.photoLinkTitle}>
-                  {linkedTheme ? `拍照机位 · ${linkedTheme.name}` : '拍照打卡机位专区'}
+          <div className={p.zoneBannerRow}>
+            <button type="button" className={p.photoLinkBanner} onClick={openPhotoSpots}>
+              <span className={p.photoLinkLeft}>
+                <span className={p.photoLinkTile}>
+                  <Icon name="Camera" size="sm" />
                 </span>
-                <span className={p.photoLinkSub}>
-                  {linkedTheme
-                    ? linkedSpots.length
-                      ? `已拍 ${linkedShot}/${linkedSpots.length} 个机位 · 点进后可一键返回`
-                      : '暂无具体机位 · 点进添加'
-                    : '查看本趟旅程机位清单 · 点进后可一键返回'}
+                <span className={p.photoLinkText}>
+                  <span className={p.photoLinkTitle}>
+                    {linkedTheme ? `拍照机位 · ${linkedTheme.name}` : '拍照打卡机位专区'}
+                  </span>
+                  <span className={p.photoLinkSub}>
+                    {linkedTheme
+                      ? linkedSpots.length
+                        ? `已拍 ${linkedShot}/${linkedSpots.length} 个机位 · 点进后可一键返回`
+                        : '暂无具体机位 · 点进添加'
+                      : '查看本趟旅程机位清单 · 点进后可一键返回'}
+                  </span>
                 </span>
               </span>
-            </span>
-            <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
-          </button>
+              <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
+            </button>
+            <button type="button" className={p.zoneSwitchBtn} onClick={() => setPhotoPickerOpen(true)}>
+              {linkedTheme ? '更换' : '选择'}
+            </button>
+          </div>
         )}
 
         {item.type === 'meal' && (
-          <button type="button" className={p.photoLinkBanner} onClick={openFoodZone}>
-            <span className={p.photoLinkLeft}>
-              <span className={p.photoLinkTile}>
-                <Icon name="Utensils" size="sm" />
-              </span>
-              <span className={p.photoLinkText}>
-                <span className={p.photoLinkTitle}>
-                  {linkedFood ? `美食专区 · ${linkedFood.name}` : '美食专区'}
+          <div className={p.zoneBannerRow}>
+            <button type="button" className={p.photoLinkBanner} onClick={openFoodZone}>
+              <span className={p.photoLinkLeft}>
+                <span className={p.photoLinkTile}>
+                  <Icon name="Utensils" size="sm" />
                 </span>
-                <span className={p.photoLinkSub}>
-                  {linkedFood
-                    ? `${linkedFood.restaurantName || '已关联美食'} · 点进后可一键返回`
-                    : '查看本趟旅程美食清单 · 点进后可一键返回'}
+                <span className={p.photoLinkText}>
+                  <span className={p.photoLinkTitle}>
+                    {linkedFood ? `美食专区 · ${linkedFood.name}` : '美食专区'}
+                  </span>
+                  <span className={p.photoLinkSub}>
+                    {linkedFood
+                      ? `${[linkedFood.area, linkedFood.restaurantName].filter(Boolean).join(' · ') || '已关联美食'} · 点进后可一键返回`
+                      : '查看本趟旅程美食清单 · 点进后可一键返回'}
+                  </span>
                 </span>
               </span>
-            </span>
-            <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
-          </button>
+              <Icon name="ChevronRight" size="sm" color="var(--color-text-3)" />
+            </button>
+            <button type="button" className={p.zoneSwitchBtn} onClick={() => setFoodPickerOpen(true)}>
+              {linkedFood ? '更换' : '选择'}
+            </button>
+          </div>
         )}
 
         <input
@@ -619,6 +655,26 @@ export default function ItemPage() {
       />
       {item.src && <SourceSheet open={srcOpen} onClose={() => setSrcOpen(false)} md={td.trip.sourceMd} from={item.src.from} to={item.src.to} />}
       <AddDocSheet open={add} onClose={() => setAdd(false)} td={td} presetKeys={[item.key]} presetType={item.type} />
+      <FoodPickerSheet
+        open={foodPickerOpen}
+        onClose={() => setFoodPickerOpen(false)}
+        foods={foodEntries ?? []}
+        selectedId={item.foodEntryId}
+        onSelect={handlePickFood}
+        onClear={item.foodEntryId ? handleClearFood : undefined}
+        onGoZone={() => nav('/food/database/new')}
+      />
+      <PhotoThemePickerSheet
+        open={photoPickerOpen}
+        onClose={() => setPhotoPickerOpen(false)}
+        themes={photoZone?.themes ?? []}
+        spots={photoZone?.spots ?? []}
+        categories={photoZone?.categories ?? []}
+        selectedId={item.photoThemeId}
+        onSelect={handlePickPhotoTheme}
+        onClear={item.photoThemeId ? handleClearPhotoTheme : undefined}
+        onGoZone={() => nav('/photos')}
+      />
     </Screen>
     </>
   );

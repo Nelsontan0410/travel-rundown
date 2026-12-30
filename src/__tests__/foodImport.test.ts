@@ -63,4 +63,33 @@ describe('AI 批量添加美食', () => {
     expect(all[1].address).toBe('');
     expect(all[2].restaurantName).toBe('椰子冻');
   });
+  it('提示词包含地区字段，解析与按地区筛选生效', async () => {
+    const prompt = buildFoodPrompt({ tripTitle: '东京，日本' });
+    expect(prompt).toContain('- 地区:');
+    const r = parseFoodText(`
+## 豚骨拉面
+- 分类: 主食类
+- 地区: 秋叶原
+- 店名: 博多风龙
+- 地址: 东京都千代田区外神田
+
+## 人形烧
+- 分类: 小吃类
+- 商圈: 浅草
+- 店名: 木村家本店
+- 地址: 东京都台东区浅草
+`);
+    expect(r.foods).toHaveLength(2);
+    expect(r.foods[0].draft.area).toBe('秋叶原');
+    expect(r.foods[1].draft.area).toBe('浅草');
+
+    const { filterFoods, foodAreasOf } = await import('../domain/food');
+    await db.foodEntries.clear();
+    await addFoodEntries('t2', r.foods.map((x) => x.draft));
+    const saved = await db.foodEntries.where('tripId').equals('t2').toArray();
+    expect(foodAreasOf(saved).sort()).toEqual(['浅草', '秋叶原']);
+    expect(filterFoods(saved, 'all', '', '秋叶原').map((x) => x.name)).toEqual(['豚骨拉面']);
+    expect(filterFoods(saved, 'snack', '', '浅草').map((x) => x.name)).toEqual(['人形烧']);
+    expect(filterFoods(saved, 'main', '', '浅草')).toEqual([]);
+  });
 });
