@@ -383,6 +383,7 @@ export default function ItemPage() {
       foodEntryId: fe.id,
       title,
       place: { ...item.place, name: fe.restaurantName || fe.name, address: fe.address },
+      ...(fe.mustEat?.length ? { mustDo: fe.mustEat } : {}),
     }).then(() => toast(`已关联「${fe.name}」`));
   };
   const handleClearFood = () => {

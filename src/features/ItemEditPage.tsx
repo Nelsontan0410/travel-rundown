@@ -191,6 +191,7 @@ export default function ItemEditPage() {
       title,
       placeName: fe.restaurantName || fe.name,
       address: fe.address,
+      ...(fe.mustEat?.length ? { mustDo: fe.mustEat.join('\n') } : {}),
     });
     setErr('');
   };

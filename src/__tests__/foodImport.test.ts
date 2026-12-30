@@ -92,4 +92,45 @@ describe('AI 批量添加美食', () => {
     expect(filterFoods(saved, 'snack', '', '浅草').map((x) => x.name)).toEqual(['人形烧']);
     expect(filterFoods(saved, 'main', '', '浅草')).toEqual([]);
   });
+
+  it('必吃清单解析、自定义多条件筛选与 AI 批量补全已有美食', async () => {
+    const prompt = buildFoodPrompt({ tripTitle: '东京，日本' });
+    expect(prompt).toContain('- 必吃:');
+
+    const { buildFoodEnrichPrompt, parseFoodEnrich } = await import('../importer/foodImport');
+    const { patchFoodEntries } = await import('../db/food');
+    const { applyFoodFilter, EMPTY_FOOD_FILTER, NO_AREA_KEY } = await import('../domain/food');
+
+    await db.foodEntries.clear();
+    await addFoodEntries('t3', [
+      { name: '豚骨拉面', category: 'main', restaurantName: '博多风龙', address: '东京都千代田区外神田' },
+      { name: '抹茶冰淇淋', category: 'snack', restaurantName: '寿々喜园', address: '东京都台东区浅草' },
+    ]);
+    const before = await db.foodEntries.where('tripId').equals('t3').toArray();
+    // 未分地区筛选能找到两条
+    expect(applyFoodFilter(before, { ...EMPTY_FOOD_FILTER, areas: [NO_AREA_KEY] })).toHaveLength(2);
+
+    const enrichPrompt = buildFoodEnrichPrompt('东京，日本', before);
+    expect(enrichPrompt).toContain('豚骨拉面');
+    expect(enrichPrompt).toContain('抹茶冰淇淋');
+
+    const aiReply = `\`\`\`
+## 豚骨拉面
+- 地区: 秋叶原
+- 必吃: 黑麻油 / 辛味噌黑麻油豚骨拉面；招牌豚骨拉面（半熟玉子）
+
+## 抹茶冰淇淋
+- 地区: 浅草
+- 必吃: 7号浓抹茶冰淇淋；玄米茶冰淇淋
+\`\`\``;
+    const { matched } = parseFoodEnrich(aiReply, before);
+    expect(matched).toHaveLength(2);
+    expect(await patchFoodEntries(matched)).toBe(2);
+
+    const after = await db.foodEntries.where('tripId').equals('t3').toArray();
+    const ramen = after.find((x) => x.name === '豚骨拉面')!;
+    expect(ramen.area).toBe('秋叶原');
+    expect(ramen.mustEat).toEqual(['黑麻油 / 辛味噌黑麻油豚骨拉面', '招牌豚骨拉面（半熟玉子）']);
+    expect(applyFoodFilter(after, { ...EMPTY_FOOD_FILTER, areas: ['秋叶原'], onlyWithMustEat: true }).map((x) => x.name)).toEqual(['豚骨拉面']);
+  });
 });

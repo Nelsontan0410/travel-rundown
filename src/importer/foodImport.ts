@@ -28,6 +28,7 @@ ${have.length ? `\n这些我已经有了，请不要重复：${have.join('、')}
 - 地区: 所在地点分区或商圈（简短 2–6 字，如 浅草 / 秋叶原 / 新宿 / 三街两巷）
 - 店名: 高德地图上的准确店名，分店要带分店名，例如 甘家界柠檬鸭(三街两巷水街店)
 - 地址: 完整地址，从省 / 市写起，例如 广西壮族自治区南宁市西乡塘区永宁街华兴里1-4号
+- 必吃: 推荐必点菜品，2–4 项，用「；」分隔，例如 黑麻油豚骨拉面；招牌豚骨拉面（半熟玉子）
 - 电话:
 - 预算: 币种 人均最低-最高，例如 CNY 30-60
 - 介绍: 一两句话：招牌菜、口味、什么时候去
@@ -37,8 +38,9 @@ ${have.length ? `\n这些我已经有了，请不要重复：${have.join('、')}
 2. 能联网搜索就先搜索确认店还在营业、地址没变；已经倒闭的不要推荐。
 3. 「美食名称」写菜名或小吃名（如 柠檬鸭、老友粉），不是店名。同一家店有两样招牌，写成两段。
 4. 「地区」写最常用的片区/商圈名（同一片区尽量用统一叫法，方便按地区筛选），不确定就留空。
-5. 预算只写数字范围和币种代码（CNY、MYR、SGD、HKD、TWD、JPY、KRW、THB、USD、EUR）；不确定就留空。
-6. 每个字段只写一行，不要加粗，不要加链接，不要加序号。`;
+5. 「必吃」写去这家店最值得点的具体菜品或口味（2–4 项，用「；」分隔），方便现场对照勾选点餐。
+6. 预算只写数字范围和币种代码（CNY、MYR、SGD、HKD、TWD、JPY、KRW、THB、USD、EUR）；不确定就留空。
+7. 每个字段只写一行，不要加粗，不要加链接，不要加序号。`;
 }
 
 export type FoodWarning = 'noCategory' | 'noShop' | 'noAddress';
@@ -61,7 +63,7 @@ export const FOOD_WARNING_TEXT: Record<FoodWarning, string> = {
   noAddress: '没写地址，导航用不了',
 };
 
-const FIELD: Record<string, 'category' | 'area' | 'shop' | 'address' | 'phone' | 'budget' | 'desc'> = {
+const FIELD: Record<string, 'category' | 'area' | 'shop' | 'address' | 'mustEat' | 'phone' | 'budget' | 'desc'> = {
   分类: 'category',
   类别: 'category',
   类型: 'category',
@@ -78,6 +80,13 @@ const FIELD: Record<string, 'category' | 'area' | 'shop' | 'address' | 'phone' |
   餐厅名: 'shop',
   地址: 'address',
   位置: 'address',
+  必吃: 'mustEat',
+  必点: 'mustEat',
+  推荐必吃: 'mustEat',
+  必吃清单: 'mustEat',
+  招牌菜: 'mustEat',
+  招牌: 'mustEat',
+  要吃什么: 'mustEat',
   电话: 'phone',
   联系电话: 'phone',
   预算: 'budget',
@@ -144,6 +153,16 @@ const plain = (s: string) =>
 /** 空值写法：「无」「—」「未知」「暂无」「空」都当没写 */
 const isBlank = (s: string) => !s || /^(无|暂无|没有|未知|不详|—+|-+|空|n\/a|null|none|unknown|待补|待确认)$/i.test(s.trim());
 
+function parseMustEat(raw: string | undefined): string[] | undefined {
+  if (!raw || isBlank(raw)) return undefined;
+  const items = raw
+    .split(/[；;\n|｜]+/)
+    .map((s) => plain(s.replace(/^\s*(?:[-*•·]|\d+[.、)）])\s*/, '')))
+    .filter((s) => s && !isBlank(s));
+  const unique = [...new Set(items)].slice(0, 20);
+  return unique.length ? unique : undefined;
+}
+
 /**
  * 把 AI 的回答读成美食草稿。
  * - 一段 = 一道美食：以「## 名称」（也认 ### / 序号 / 【名称】）开头，后面是「- 字段: 值」。
@@ -173,7 +192,7 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
   const foods: ParsedFood[] = [];
   const skipped: string[] = [];
   for (const b of blocks) {
-    const f: Partial<Record<'category' | 'area' | 'shop' | 'address' | 'phone' | 'budget' | 'desc', string>> = {};
+    const f: Partial<Record<'category' | 'area' | 'shop' | 'address' | 'mustEat' | 'phone' | 'budget' | 'desc', string>> = {};
     let last: keyof typeof f | undefined;
     for (const raw of b.body) {
       const m = raw.match(/^\s*(?:[-*•·]\s*)?\**\s*([一-鿿A-Za-z]{1,6})\s*\**\s*[:：]\s*(.*)$/);
@@ -181,8 +200,8 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
       if (m && key) {
         f[key] = plain(m[2]);
         last = key;
-      } else if (last === 'desc' && raw.trim()) {
-        f.desc = `${f.desc ?? ''}\n${plain(raw.replace(/^\s*[-*•·]\s*/, ''))}`.trim();
+      } else if ((last === 'desc' || last === 'mustEat') && raw.trim()) {
+        f[last] = `${f[last] ?? ''}\n${plain(raw.replace(/^\s*[-*•·]\s*/, ''))}`.trim();
       }
     }
     const name = Array.from(b.title).slice(0, FOOD_LIMITS.name).join('');
@@ -194,6 +213,7 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
     const category = (f.category && categoryOf(f.category)) || undefined;
     if (!category) warnings.push('noCategory');
     const area = f.area && !isBlank(f.area) ? Array.from(f.area.trim()).slice(0, FOOD_LIMITS.area).join('') : undefined;
+    const mustEat = parseMustEat(f.mustEat);
     const shop = f.shop && !isBlank(f.shop) ? f.shop : '';
     if (!shop) warnings.push('noShop');
     const address = f.address && !isBlank(f.address) ? f.address : '';
@@ -206,6 +226,7 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
       restaurantName: Array.from(shop || name).slice(0, FOOD_LIMITS.restaurant).join(''),
       ...(area ? { area } : {}),
       address: Array.from(address).slice(0, FOOD_LIMITS.address).join(''),
+      ...(mustEat ? { mustEat } : {}),
       ...(phone ? { phone: Array.from(phone).slice(0, FOOD_LIMITS.phone).join('') } : {}),
       ...(budget ? { budget } : {}),
       ...(f.desc && !isBlank(f.desc) ? { description: f.desc.slice(0, FOOD_LIMITS.description) } : {}),
@@ -213,4 +234,83 @@ export function parseFoodText(text: string, defaultCurrency = 'CNY'): FoodParseR
     foods.push({ draft, warnings });
   }
   return { foods, skipped };
+}
+
+export interface FoodEnrichTarget {
+  id: string;
+  name: string;
+  restaurantName: string;
+  address: string;
+  area?: string;
+  mustEat?: string[];
+}
+
+export interface FoodEnrichMatch {
+  id: string;
+  name: string;
+  restaurantName: string;
+  area?: string;
+  mustEat?: string[];
+}
+
+/** 生成给 AI 的「补全已有美食的地区与必吃清单」提示词 */
+export function buildFoodEnrichPrompt(tripTitle: string, entries: FoodEnrichTarget[]): string {
+  const lines = entries.map((e, idx) => {
+    const missing = [!e.area?.trim() ? '缺地区' : '', !(e.mustEat && e.mustEat.length) ? '缺必吃' : ''].filter(Boolean).join('、');
+    const info = [e.restaurantName && e.restaurantName !== e.name ? `店名: ${e.restaurantName}` : '', e.address ? `地址: ${e.address}` : ''].filter(Boolean).join(' | ');
+    return `${idx + 1}. ${e.name}${info ? `（${info}）` : ''}${missing ? ` [${missing}]` : ''}`;
+  });
+  return `你是旅行美食顾问。下面是我「${tripTitle}」美食专区里已经存好的店，请帮我为每一家补全「地区」（所在地点分区/商圈）和「必吃」（2–4 项推荐必点菜品，方便现场对照勾选点餐）。
+
+已有清单：
+${lines.join('\n')}
+
+输出格式（严格照抄，名称必须和上面一致；整份结果放进一个代码块里，代码块之外不要写别的）：
+
+## 美食名称（与上面清单完全一致）
+- 地区: 简短 2–6 字片区或商圈名（同一片区尽量用统一叫法，如 浅草 / 秋叶原 / 银座 / 札幌 / 小樽）
+- 必吃: 推荐必点菜品1；推荐必点菜品2；推荐必点菜品3
+
+规则：
+1. 每一项的「## 美食名称」必须原样照抄上面清单里的名称，不要改名、不要加序号。
+2. 「地区」尽量统一同一片区的叫法，方便按地区筛选；实在判断不出就留空。
+3. 「必吃」用「；」分隔 2–4 个具体菜名/招牌口味（如 黑麻油豚骨拉面；招牌豚骨拉面（半熟玉子））。
+4. 每个字段只写一行，不要加粗，不要加链接。`;
+}
+
+const normKey = (s: string) => s.replace(/[\s()（）·\-【】\[\]]/g, '').toLowerCase();
+
+/** 解析 AI 补全的地区与必吃，匹配到已有美食条目 */
+export function parseFoodEnrich(text: string, entries: FoodEnrichTarget[]): { matched: FoodEnrichMatch[]; unmatched: string[] } {
+  const parsed = parseFoodText(text);
+  const byName = new Map<string, FoodEnrichTarget>();
+  const byShop = new Map<string, FoodEnrichTarget>();
+  for (const e of entries) {
+    byName.set(normKey(e.name), e);
+    if (e.restaurantName) byShop.set(normKey(e.restaurantName), e);
+  }
+  const seen = new Set<string>();
+  const matched: FoodEnrichMatch[] = [];
+  const unmatched: string[] = [];
+  for (const p of parsed.foods) {
+    const k = normKey(p.draft.name);
+    const target =
+      byName.get(k) ??
+      byShop.get(k) ??
+      entries.find((e) => normKey(e.name).includes(k) || k.includes(normKey(e.name)));
+    if (!target || seen.has(target.id)) {
+      unmatched.push(p.draft.name);
+      continue;
+    }
+    if (!p.draft.area && !p.draft.mustEat?.length) continue;
+    seen.add(target.id);
+    matched.push({
+      id: target.id,
+      name: target.name,
+      restaurantName: target.restaurantName,
+      ...(p.draft.area ? { area: p.draft.area } : {}),
+      ...(p.draft.mustEat?.length ? { mustEat: p.draft.mustEat } : {}),
+    });
+  }
+  return { matched, unmatched };
 }

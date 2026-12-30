@@ -42,6 +42,13 @@
 .exitBtn { margin-left: calc(-1 * var(--space-2)); }
 .editBtn { background: var(--grad-btn-primary); color: var(--color-on-leather); box-shadow: var(--shadow-btn-primary); }
 .editBtn:hover { background: var(--grad-btn-primary); filter: brightness(1.08); }
+.filterBtn { position: relative; }
+.filterBtnOn { color: var(--color-accent-text); background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.filterBadge {
+  position: absolute; top: 4px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: var(--radius-full); background: var(--color-primary); color: var(--color-on-leather);
+  font-size: 11px; font-weight: 700; line-height: 16px; text-align: center;
+}
 
 .searchRow { display: flex; align-items: center; gap: var(--space-2); height: 56px; }
 .searchBox {

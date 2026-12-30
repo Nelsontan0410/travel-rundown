@@ -6,20 +6,32 @@ import { flushSync } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import g from './Gallery.module.css';
 import { FoodShell, leaveFood } from './FoodShell';
+import { FoodFilterSheet } from './FoodFilterSheet';
 import { cachedThumb, decodedFull, useThumb, watchVisible } from './photos';
 import { boxOf, EASE, flipTiles, heroPose, HERO_REST, INFO_IN, liftBox, measureTiles, reduceMotion, T, Timeline, TYPE_IN, TYPE_OUT, visibleIn, type Box } from './motion';
 import { Icon } from '../../components/Icon';
 import { useFoodEntries, useFoodTrip } from '../../hooks/food';
 import { useSettings } from '../../hooks/data';
-import { filterFoods, FOOD_CATEGORIES, FOOD_CATEGORY_LABEL, foodAreasOf, foodNavUrl, type FoodCategory, type FoodEntry } from '../../domain/food';
+import {
+  applyFoodFilter,
+  countActiveFoodFilters,
+  EMPTY_FOOD_FILTER,
+  FOOD_CATEGORIES,
+  FOOD_CATEGORY_LABEL,
+  foodAreasOf,
+  foodNavUrl,
+  type FoodCategory,
+  type FoodEntry,
+  type FoodFilterCriteria,
+} from '../../domain/food';
 import { focusStyle } from '../../domain/guide';
 import { openExternal } from '../../links/openLink';
 
 type Phase = 'gallery' | 'opening' | 'expanded' | 'switching' | 'closing';
 type Cat = FoodCategory | 'all';
 
-/** 离开再回来（例如去资料库）时恢复分类和滚动位置 */
-const memo: { cat: Cat; area: string; scroll: number } = { cat: 'all', area: 'all', scroll: 0 };
+/** 离开再回来（例如去资料库）时恢复筛选和滚动位置 */
+const memo: { filter: FoodFilterCriteria; scroll: number } = { filter: EMPTY_FOOD_FILTER, scroll: 0 };
 
 export default function GalleryPage() {
   const nav = useNavigate();
@@ -31,8 +43,8 @@ export default function GalleryPage() {
   // 2026-10-23 美食册按旅程：标题上方写是哪一份旅程的
   const foodTrip = useFoodTrip();
   const settings = useSettings();
-  const [cat, setCat] = useState<Cat>(entryParam ? 'all' : memo.cat);
-  const [area, setArea] = useState<string>(entryParam ? 'all' : memo.area);
+  const [filter, setFilter] = useState<FoodFilterCriteria>(entryParam ? EMPTY_FOOD_FILTER : memo.filter);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const [phase, setPhase] = useState<Phase>('gallery');
@@ -53,18 +65,15 @@ export default function GalleryPage() {
   const galleryScroll = useRef(memo.scroll);
   const openedEntry = useRef<string | null>(null);
 
-  const catRef = useRef(cat);
-  catRef.current = cat;
-  const areaRef = useRef(area);
-  areaRef.current = area;
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
-  // 卸载时取消未完成的动画；记住分类和滚动位置
+  // 卸载时取消未完成的动画；记住筛选和滚动位置
   useEffect(
     () => () => {
       tl.current?.cancel();
-      memo.cat = catRef.current;
-      memo.area = areaRef.current;
+      memo.filter = filterRef.current;
       memo.scroll = layoutRef.current === 'gallery' ? scroller.current?.scrollTop ?? 0 : galleryScroll.current;
     },
     [],
@@ -84,8 +93,7 @@ export default function GalleryPage() {
     const target = foods.find((f) => f.id === entryParam);
     if (!target) return;
     openedEntry.current = entryParam;
-    setCat('all');
-    setArea('all');
+    setFilter(EMPTY_FOOD_FILTER);
     setHeroId(target.id);
     setOutId(target.id);
     setHeroSrc(target.photoKey ? (cachedThumb(target.photoKey) ?? null) : null);
@@ -103,8 +111,10 @@ export default function GalleryPage() {
   }, [entryParam, foods]);
 
   const areas = foods ? foodAreasOf(foods) : [];
-  const activeArea = area !== 'all' && areas.includes(area) ? area : 'all';
-  const list = foods ? filterFoods(foods, cat, q, activeArea) : [];
+  const activeFilterCount = countActiveFoodFilters(filter);
+  const singleCat: Cat = filter.categories.length === 0 ? 'all' : filter.categories.length === 1 ? filter.categories[0] : 'all';
+  const singleArea: string = filter.areas.length === 0 ? 'all' : filter.areas.length === 1 ? filter.areas[0] : 'all';
+  const list = foods ? applyFoodFilter(foods, filter, q) : [];
   const grid = list.filter((f) => f.id !== outId);
   const heroFood = heroId ? foods?.find((f) => f.id === heroId) : undefined;
 
@@ -358,10 +368,13 @@ export default function GalleryPage() {
   };
 
   // ———————— 分类 / 地区切换：照片重新排列（FLIP），不闪白 ————————
-  const changeCat = (c: Cat) => {
-    if (c === cat || busy.current || phase !== 'gallery') return;
+  const applyFilterWithFlip = (next: FoodFilterCriteria) => {
+    if (busy.current || phase !== 'gallery') {
+      setFilter(next);
+      return;
+    }
     const before = measureTiles(scroller.current);
-    flushSync(() => setCat(c));
+    flushSync(() => setFilter(next));
     if (scroller.current) scroller.current.scrollTop = 0;
     if (reduceMotion()) return;
     const t = newTimeline();
@@ -369,15 +382,16 @@ export default function GalleryPage() {
     void t.done().then(() => !t.cancelled && t.clear());
   };
 
+  const changeCat = (c: Cat) => {
+    const nextCats = c === 'all' ? [] : [c];
+    if (nextCats.join(',') === filter.categories.join(',')) return;
+    applyFilterWithFlip({ ...filter, categories: nextCats });
+  };
+
   const changeArea = (a: string) => {
-    if (a === activeArea || busy.current || phase !== 'gallery') return;
-    const before = measureTiles(scroller.current);
-    flushSync(() => setArea(a));
-    if (scroller.current) scroller.current.scrollTop = 0;
-    if (reduceMotion()) return;
-    const t = newTimeline();
-    flipTiles(t, scroller.current!, before, { delay: 0, duration: 420, stagger: 10 });
-    void t.done().then(() => !t.cancelled && t.clear());
+    const nextAreas = a === 'all' ? [] : [a];
+    if (nextAreas.join(',') === filter.areas.join(',')) return;
+    applyFilterWithFlip({ ...filter, areas: nextAreas });
   };
 
   const onTile = (f: FoodEntry) => {
@@ -391,7 +405,7 @@ export default function GalleryPage() {
   return (
     <FoodShell>
       <div ref={page} className={g.page} data-layout={layout} data-phase={phase} data-has-areas={areas.length > 0 ? 'true' : undefined}>
-        {/* 顶部：标题、搜索、管理、分类、地区（展开时淡出） */}
+        {/* 顶部：标题、搜索、筛选、管理、分类、地区（展开时淡出） */}
         <header className={g.head} aria-hidden={layout !== 'gallery'}>
           {searching ? (
             <div className={g.searchRow}>
@@ -435,25 +449,38 @@ export default function GalleryPage() {
               <button type="button" className={g.roundBtn} aria-label="搜索美食" onClick={() => setSearching(true)} disabled={!foods?.length}>
                 <Icon name="Search" />
               </button>
+              <button
+                type="button"
+                className={`${g.roundBtn} ${g.filterBtn} ${activeFilterCount > 0 ? g.filterBtnOn : ''}`}
+                aria-label="自定义筛选"
+                onClick={() => setFilterOpen(true)}
+                disabled={!foods?.length}
+              >
+                <Icon name="SlidersHorizontal" />
+                {activeFilterCount > 0 && <span className={g.filterBadge}>{activeFilterCount}</span>}
+              </button>
               <button type="button" className={`${g.roundBtn} ${g.editBtn}`} aria-label="管理美食资料库" onClick={() => nav('/food/database')}>
                 <Icon name="Pencil" />
               </button>
             </div>
           )}
           <div className={g.pills} role="tablist" aria-label="美食分类">
-            {(['all', ...FOOD_CATEGORIES.map((c) => c.key)] as Cat[]).map((c) => (
-              <button key={c} type="button" role="tab" aria-selected={cat === c} className={`${g.pill} ${cat === c ? g.pillOn : ''}`} onClick={() => changeCat(c)}>
-                {c === 'all' ? '全部' : FOOD_CATEGORY_LABEL[c]}
-              </button>
-            ))}
+            {(['all', ...FOOD_CATEGORIES.map((c) => c.key)] as Cat[]).map((c) => {
+              const on = c === 'all' ? filter.categories.length === 0 : singleCat === c;
+              return (
+                <button key={c} type="button" role="tab" aria-selected={on} className={`${g.pill} ${on ? g.pillOn : ''}`} onClick={() => changeCat(c)}>
+                  {c === 'all' ? '全部' : FOOD_CATEGORY_LABEL[c]}
+                </button>
+              );
+            })}
           </div>
           {areas.length > 0 && (
             <div className={g.areaPills} role="tablist" aria-label="地点分区">
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeArea === 'all'}
-                className={`${g.areaPill} ${activeArea === 'all' ? g.areaPillOn : ''}`}
+                aria-selected={filter.areas.length === 0}
+                className={`${g.areaPill} ${filter.areas.length === 0 ? g.areaPillOn : ''}`}
                 onClick={() => changeArea('all')}
               >
                 全部地区
@@ -463,8 +490,8 @@ export default function GalleryPage() {
                   key={a}
                   type="button"
                   role="tab"
-                  aria-selected={activeArea === a}
-                  className={`${g.areaPill} ${activeArea === a ? g.areaPillOn : ''}`}
+                  aria-selected={singleArea === a}
+                  className={`${g.areaPill} ${singleArea === a ? g.areaPillOn : ''}`}
                   onClick={() => changeArea(a)}
                 >
                   {a}
@@ -558,10 +585,27 @@ export default function GalleryPage() {
                   <strong>{heroFood.address}</strong>
                 </span>
               </div>
+              {heroFood.mustEat && heroFood.mustEat.length > 0 && (
+                <div className={g.infoCard} data-txt="info" data-i="3">
+                  <Icon name="Utensils" size="sm" />
+                  <span>
+                    <small>推荐必吃</small>
+                    <strong>{heroFood.mustEat.join(' · ')}</strong>
+                  </span>
+                </div>
+              )}
             </div>
           </section>
         )}
       </div>
+      <FoodFilterSheet
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        foods={foods ?? []}
+        value={filter}
+        onChange={applyFilterWithFlip}
+        onOpenEnrich={() => nav('/food/ai-import?mode=enrich')}
+      />
     </FoodShell>
   );
 }

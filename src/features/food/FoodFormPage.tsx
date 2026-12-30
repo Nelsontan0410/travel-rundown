@@ -51,6 +51,7 @@ interface FormState {
   min: string;
   max: string;
   coords: string;
+  mustEat: string;
   description: string;
 }
 
@@ -65,6 +66,7 @@ const fromEntry = (f?: FoodEntry): FormState => ({
   min: f?.budget?.min !== undefined ? String(f.budget.min) : '',
   max: f?.budget?.max !== undefined ? String(f.budget.max) : '',
   coords: f?.lat !== undefined && f?.lng !== undefined ? `${f.lat}, ${f.lng}` : '',
+  mustEat: (f?.mustEat ?? []).join('\n'),
   description: f?.description ?? '',
 });
 
@@ -80,6 +82,10 @@ const amount = (s: string) => (s.trim() ? Number(s.replace(/[,，\s]/g, '')) : u
 function toDraft(v: FormState, focus: Focus | undefined): Partial<FoodDraft> {
   const min = amount(v.min);
   const max = amount(v.max);
+  const mustEat = v.mustEat
+    .split(/\n|；|;/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   return {
     name: v.name,
     category: (v.category || undefined) as FoodCategory | undefined,
@@ -87,6 +93,7 @@ function toDraft(v: FormState, focus: Focus | undefined): Partial<FoodDraft> {
     area: v.area,
     address: v.address,
     phone: v.phone,
+    mustEat: mustEat.length ? mustEat : undefined,
     description: v.description,
     ...parseCoords(v.coords),
     budget: min !== undefined || max !== undefined ? { currency: v.currency, min, max } : undefined,
@@ -319,6 +326,9 @@ function FoodForm({ initial }: { initial?: FoodEntry }) {
                 </div>
                 {errs.budget && <span className={d.err} role="alert">{errs.budget}</span>}
               </div>
+              <Field label="推荐必吃 / 要吃什么（一行一项，可选）" hint="关联到行程餐饮项后，会自动生成可勾选的「必吃清单」">
+                <textarea className={d.textarea} rows={3} value={v.mustEat} placeholder={'例如：\n黑麻油 / 辛味噌黑麻油豚骨拉面\n招牌豚骨拉面（半熟玉子）'} onChange={(e) => set('mustEat', e.target.value)} />
+              </Field>
               <Field label="美食形容（可选）" hint="口味、特色、招牌食材、推荐原因、注意事项……">
                 <textarea className={d.textarea} rows={6} value={v.description} maxLength={FOOD_LIMITS.description} placeholder="例如：酸辣带劲的老友汤底，配酸笋和豆豉，建议早上去" onChange={(e) => set('description', e.target.value)} />
               </Field>

@@ -50,6 +50,8 @@ export interface FoodEntry {
   budget?: FoodBudget;
   /** 美食形容 / 研究资料，多行文字 */
   description?: string;
+  /** 2026-12-30：推荐必吃 / 要吃什么清单（关联到行程餐饮项时自动带入「必吃清单」） */
+  mustEat?: string[];
   /** 排列顺序：新加的排在最前 */
   order: number;
   createdAt: string;
@@ -57,7 +59,10 @@ export interface FoodEntry {
 }
 
 /** 表单提交的内容（不含 id、时间、顺序、照片） */
-export type FoodDraft = Pick<FoodEntry, 'name' | 'category' | 'restaurantName' | 'area' | 'address' | 'phone' | 'lat' | 'lng' | 'budget' | 'description' | 'photoFocus'>;
+export type FoodDraft = Pick<
+  FoodEntry,
+  'name' | 'category' | 'restaurantName' | 'area' | 'address' | 'phone' | 'lat' | 'lng' | 'budget' | 'description' | 'mustEat' | 'photoFocus'
+>;
 
 export const FOOD_LIMITS = { name: 60, restaurant: 80, area: 40, address: 300, phone: 40, description: 3000, entries: 2000 } as const;
 
@@ -93,6 +98,9 @@ export function validateFood(d: Partial<FoodDraft>): Partial<Record<'name' | 'ca
 
 /** 清理：去空白、截断、去掉空字段。不做校验（先 validateFood） */
 export function cleanFoodDraft(d: Partial<FoodDraft>): Partial<FoodDraft> {
+  const mustEat = Array.isArray(d.mustEat)
+    ? [...new Set(d.mustEat.map((s) => s.trim()).filter(Boolean))].slice(0, 20)
+    : undefined;
   const out: Partial<FoodDraft> = {
     name: trimTo(d.name, FOOD_LIMITS.name),
     category: d.category,
@@ -101,6 +109,7 @@ export function cleanFoodDraft(d: Partial<FoodDraft>): Partial<FoodDraft> {
     address: trimTo(d.address, FOOD_LIMITS.address),
     phone: trimTo(d.phone, FOOD_LIMITS.phone),
     description: (d.description ?? '').replace(/\r\n?/g, '\n').trim().slice(0, FOOD_LIMITS.description) || undefined,
+    mustEat: mustEat?.length ? mustEat : undefined,
     lat: num(d.lat),
     lng: num(d.lng),
     photoFocus: d.photoFocus,
@@ -133,11 +142,11 @@ export function shortAddress(a: string): string {
 
 const norm = (s?: string) => (s ?? '').toLowerCase().replace(/\s+/g, '');
 
-/** 搜索：美食名称、分类、地区、店名、地址 */
+/** 搜索：美食名称、分类、地区、店名、地址、必吃 */
 export function matchFood(f: FoodEntry, q: string): boolean {
   const k = norm(q);
   if (!k) return true;
-  return [f.name, FOOD_CATEGORY_LABEL[f.category], f.area, f.restaurantName, f.address].some((s) => norm(s).includes(k));
+  return [f.name, FOOD_CATEGORY_LABEL[f.category], f.area, f.restaurantName, f.address, ...(f.mustEat ?? [])].some((s) => norm(s).includes(k));
 }
 
 /** 收集当前列表里出现过的所有地点分区（去重、按出现顺序） */
@@ -152,6 +161,50 @@ export function foodAreasOf(list: Pick<FoodEntry, 'area'>[]): string[] {
     }
   }
   return out;
+}
+
+export const NO_AREA_KEY = '__none__';
+
+export interface FoodFilterCriteria {
+  categories: FoodCategory[];
+  areas: string[];
+  onlyWithMustEat?: boolean;
+  onlyWithPhoto?: boolean;
+  onlyMissingArea?: boolean;
+}
+
+export const EMPTY_FOOD_FILTER: FoodFilterCriteria = {
+  categories: [],
+  areas: [],
+  onlyWithMustEat: false,
+  onlyWithPhoto: false,
+  onlyMissingArea: false,
+};
+
+export function countActiveFoodFilters(c: FoodFilterCriteria): number {
+  return (
+    (c.categories.length > 0 ? 1 : 0) +
+    (c.areas.length > 0 ? 1 : 0) +
+    (c.onlyWithMustEat ? 1 : 0) +
+    (c.onlyWithPhoto ? 1 : 0) +
+    (c.onlyMissingArea ? 1 : 0)
+  );
+}
+
+export function applyFoodFilter(list: FoodEntry[], c: FoodFilterCriteria, q = ''): FoodEntry[] {
+  return sortFoods(list).filter((f) => {
+    if (c.categories.length > 0 && !c.categories.includes(f.category)) return false;
+    if (c.areas.length > 0) {
+      const a = f.area?.trim() ?? '';
+      const hitNone = c.areas.includes(NO_AREA_KEY) && !a;
+      const hitArea = !!a && c.areas.includes(a);
+      if (!hitNone && !hitArea) return false;
+    }
+    if (c.onlyWithMustEat && !(f.mustEat && f.mustEat.length > 0)) return false;
+    if (c.onlyWithPhoto && !f.photoKey) return false;
+    if (c.onlyMissingArea && !!f.area?.trim()) return false;
+    return matchFood(f, q);
+  });
 }
 
 export function filterFoods(list: FoodEntry[], category: FoodCategory | 'all', q = '', area = 'all'): FoodEntry[] {

@@ -87,6 +87,37 @@ export async function updateFoodEntry(id: string, draft: Partial<FoodDraft>, pho
   });
 }
 
+/** 批量补全已有美食的地区与必吃清单（不改照片、地址、预算、介绍等其他字段） */
+export async function patchFoodEntries(updates: { id: string; area?: string; mustEat?: string[] }[]): Promise<number> {
+  if (!updates.length) return 0;
+  let count = 0;
+  await db.transaction('rw', db.foodEntries, async () => {
+    const ts = now();
+    for (const u of updates) {
+      const cur = await db.foodEntries.get(u.id);
+      if (!cur) continue;
+      const patch: Partial<FoodEntry> = { updatedAt: ts };
+      let changed = false;
+      if (u.area?.trim()) {
+        patch.area = Array.from(u.area.trim()).slice(0, FOOD_LIMITS.area).join('');
+        changed = true;
+      }
+      if (u.mustEat?.length) {
+        const cleaned = [...new Set(u.mustEat.map((s) => s.trim()).filter(Boolean))].slice(0, 20);
+        if (cleaned.length) {
+          patch.mustEat = cleaned;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await db.foodEntries.update(u.id, patch);
+        count += 1;
+      }
+    }
+  });
+  return count;
+}
+
 /** 删除一道美食和它的照片，并清理行程项对它的关联 */
 export async function deleteFoodEntry(id: string): Promise<void> {
   await db.transaction('rw', db.foodEntries, db.blobs, db.items, async () => {
