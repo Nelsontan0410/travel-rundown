@@ -485,6 +485,22 @@ export default function ItemPage() {
               {item.type === 'meal' && item.meal ? `${TYPE_LABEL.meal}${SEP}${MEAL_LABEL[item.meal]}` : TYPE_LABEL[item.type]}
             </span>
             {item.fixed && <span className={p.tag}>固定时间</span>}
+            {(() => {
+              const norm = item.title.trim();
+              const sameCount = norm ? td.items.filter((i) => i.title.trim() === norm).length : 0;
+              if (sameCount < 2) return null;
+              return (
+                <button
+                  type="button"
+                  className={`${p.tag} ${p.syncTag}`}
+                  title="图片、必吃清单、备注与关联美食已同步；时间、门店地址与完成状态各自独立"
+                  onClick={() => toast('图片、必吃清单、备注与关联美食已同步；时间、门店地址与完成状态各自独立')}
+                >
+                  <Icon name="RotateCcw" size="xs" />
+                  <span>{`内容已同步${SEP}共 ${sameCount} 处`}</span>
+                </button>
+              );
+            })()}
           </div>
           <div className={p.itemTopActions}>
             <button

@@ -332,11 +332,20 @@ export default function ItemEditPage() {
               </button>
             ))}
 
-          {!isZoneLocked && (
-            <Field label="标题" error={err || undefined}>
-              <TextInput value={f.title} placeholder="例如：小樽运河" onChange={(e) => { set('title', e.target.value); setErr(''); }} />
-            </Field>
-          )}
+          {!isZoneLocked && (() => {
+            const norm = f.title.trim();
+            const sameSiblings = norm ? td.items.filter((i) => i.id !== item?.id && i.title.trim() === norm).length : 0;
+            const syncHint = sameSiblings > 0
+              ? isNew || norm !== (item?.title.trim() ?? '')
+                ? `同旅程已有 ${sameSiblings} 处同名主题，保存时将自动带入图片、必吃清单、备注与关联美食（时间与地址各自独立）`
+                : `与同旅程其他 ${sameSiblings} 处同名主题自动同步图片、必吃清单、备注与关联美食（时间与地址各自独立）`
+              : undefined;
+            return (
+              <Field label="标题" error={err || undefined} hint={syncHint}>
+                <TextInput value={f.title} placeholder="例如：小樽运河" onChange={(e) => { set('title', e.target.value); setErr(''); }} />
+              </Field>
+            );
+          })()}
           <Field label="哪一天">
             <select className={p.select} value={f.dayId} onChange={(e) => set('dayId', e.target.value)}>
               {td.days.map((d) => (

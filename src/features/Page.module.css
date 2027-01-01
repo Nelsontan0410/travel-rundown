@@ -53,6 +53,8 @@
 .itemTopActions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
 .tag { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--h-tag); padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--grad-inset); box-shadow: var(--shadow-inset); color: var(--color-text-2); font-size: var(--fs-small); }
 .tag svg { color: var(--color-accent); }
+.syncTag { color: var(--color-accent-text); border: var(--border-w) solid color-mix(in srgb, var(--color-accent) 35%, transparent); cursor: pointer; }
+.syncTag:hover { filter: brightness(1.03); }
 .topPhotoBtn {
   position: relative; display: inline-flex; align-items: center; gap: var(--space-1); height: 32px; padding: 0 var(--space-2);
   border-radius: var(--radius-full); border: var(--border-w) solid var(--color-border); background: var(--color-surface-subtle);

@@ -215,10 +215,22 @@ export async function setItemStatus(tripId: string, itemKey: string, status: Ite
   await db.itemStates.put({ ...cur, tripId, itemKey, status, updatedAt: now() });
 }
 
-/** 必逛 / 必吃清单的勾选（存文字） */
+/** 必逛 / 必吃清单的勾选（存文字）；同旅程同名主题自动同步勾选，各自完成状态保持独立 */
 export async function setItemChecked(tripId: string, itemKey: string, checked: string[]): Promise<void> {
-  const cur = await db.itemStates.get([tripId, itemKey]);
-  await db.itemStates.put({ status: 'todo', ...cur, tripId, itemKey, checked, updatedAt: now() });
+  await db.transaction('rw', [db.items, db.itemStates], async () => {
+    const ts = now();
+    const cur = await db.itemStates.get([tripId, itemKey]);
+    await db.itemStates.put({ status: 'todo', ...cur, tripId, itemKey, checked, updatedAt: ts });
+    const all = await db.items.where('tripId').equals(tripId).toArray();
+    const self = all.find((i) => i.key === itemKey);
+    const normTitle = self?.title.trim();
+    if (!normTitle) return;
+    for (const other of all) {
+      if (other.key === itemKey || other.title.trim() !== normTitle) continue;
+      const prev = await db.itemStates.get([tripId, other.key]);
+      await db.itemStates.put({ status: 'todo', ...prev, tripId, itemKey: other.key, checked, updatedAt: ts });
+    }
+  });
 }
 
 export async function addDoc(input: {
@@ -1099,11 +1111,70 @@ function orderFor(dayItems: Item[], start?: string): number {
   return (prev + sorted[after].order) / 2;
 }
 
+/** 同旅程同名主题共享字段：图片/相册（含排版）、必吃/待办清单、备注、关联美食 */
+const SHARED_FIELDS = ['photos', 'photoLayout', 'mustDo', 'note', 'foodEntryId'] as const;
+type SharedField = (typeof SHARED_FIELDS)[number];
+
+const normTitle = (s: string | undefined) => (s ?? '').trim();
+
+function pickSharedPatch(src: Item, fields: readonly SharedField[]): Partial<Item> {
+  const out: Partial<Item> = {};
+  for (const k of fields) {
+    if (k === 'photos') out.photos = src.photos ? [...src.photos] : undefined;
+    else if (k === 'photoLayout') out.photoLayout = src.photoLayout ? { ...src.photoLayout } : undefined;
+    else if (k === 'mustDo') out.mustDo = src.mustDo ? [...src.mustDo] : undefined;
+    else if (k === 'note') out.note = src.note;
+    else if (k === 'foodEntryId') out.foodEntryId = src.foodEntryId;
+  }
+  return out;
+}
+
+/** 从已有同名卡片里挑一张作为共享内容来源（优先挑资料最丰富的一张） */
+function pickDonor(siblings: Item[]): Item | undefined {
+  if (!siblings.length) return undefined;
+  const score = (it: Item) =>
+    (it.photos?.length ? 4 : 0) + (it.mustDo?.length ? 3 : 0) + (it.note ? 2 : 0) + (it.foodEntryId ? 2 : 0);
+  return [...siblings].sort((a, b) => score(b) - score(a))[0];
+}
+
 export async function updateItem(itemId: string, patch: ItemPatch): Promise<void> {
   await db.transaction('rw', EDIT_TABLES(), async () => {
     const old = await db.items.get(itemId);
     if (!old) return;
-    const merged = cleanItem({ ...old, ...patch, id: old.id, key: old.key, tripId: old.tripId } as Item);
+    let merged = cleanItem({ ...old, ...patch, id: old.id, key: old.key, tripId: old.tripId } as Item);
+    const oldName = normTitle(old.title);
+    const newName = normTitle(merged.title);
+    const renamed = oldName !== newName;
+
+    const tripItems = await db.items.where('tripId').equals(old.tripId).toArray();
+    const sameNameSiblings = newName ? tripItems.filter((i) => i.id !== old.id && normTitle(i.title) === newName) : [];
+
+    // 改名且目标名称已存在：拉取已有同名组的共享字段（仅补齐本次未主动改动的共享字段），并同步勾选状态
+    let donorForChecked: Item | undefined;
+    if (renamed && sameNameSiblings.length > 0) {
+      const donor = pickDonor(sameNameSiblings);
+      if (donor) {
+        donorForChecked = donor;
+        const pulled: Partial<Item> = {};
+        if (JSON.stringify(merged.photos ?? []) === JSON.stringify(old.photos ?? []) && donor.photos?.length) {
+          pulled.photos = [...donor.photos];
+          if (donor.photoLayout) pulled.photoLayout = { ...donor.photoLayout };
+        }
+        if (JSON.stringify(merged.mustDo ?? []) === JSON.stringify(old.mustDo ?? []) && donor.mustDo?.length) {
+          pulled.mustDo = [...donor.mustDo];
+        }
+        if ((merged.note ?? '') === (old.note ?? '') && donor.note) {
+          pulled.note = donor.note;
+        }
+        if ((merged.foodEntryId ?? '') === (old.foodEntryId ?? '') && donor.foodEntryId) {
+          pulled.foodEntryId = donor.foodEntryId;
+        }
+        if (Object.keys(pulled).length) {
+          merged = cleanItem({ ...merged, ...pulled } as Item);
+        }
+      }
+    }
+
     if (patch.dayId && patch.dayId !== old.dayId) {
       const others = await db.items.where('dayId').equals(patch.dayId).toArray();
       merged.order = orderFor(others, merged.start);
@@ -1116,9 +1187,39 @@ export async function updateItem(itemId: string, patch: ItemPatch): Promise<void
       merged.order = orderFor(others, merged.start);
     }
     await db.items.put(merged);
+
+    // 修改共享字段时，同步到同旅程下所有同名卡片（仅同步共享字段，不碰日期/时间/地点/导航/状态）
+    const touchedShared = SHARED_FIELDS.filter((k) => k in patch);
+    if (!renamed && touchedShared.length > 0 && sameNameSiblings.length > 0) {
+      const syncFields: SharedField[] =
+        touchedShared.includes('photos') && !touchedShared.includes('photoLayout')
+          ? [...touchedShared, 'photoLayout']
+          : touchedShared;
+      const sharedPatch = pickSharedPatch(merged, syncFields);
+      const updatedSiblings = sameNameSiblings.map((sib) => cleanItem({ ...sib, ...sharedPatch } as Item));
+      await db.items.bulkPut(updatedSiblings);
+    }
+
     await renumberDay(merged.dayId);
     if (merged.dayId !== old.dayId) await renumberDay(old.dayId);
     await afterEdit(old.tripId);
+
+    // 改名并入已有同名组时，复制该组已勾选的必吃/待办清单（保持当前卡片自己的完成状态不变）
+    if (donorForChecked) {
+      const savedSelf = await db.items.get(merged.id);
+      const donorState = await db.itemStates.get([old.tripId, donorForChecked.key]);
+      if (savedSelf && donorState?.checked?.length) {
+        const curState = await db.itemStates.get([old.tripId, savedSelf.key]);
+        await db.itemStates.put({
+          status: 'todo',
+          ...curState,
+          tripId: old.tripId,
+          itemKey: savedSelf.key,
+          checked: [...donorState.checked],
+          updatedAt: now(),
+        });
+      }
+    }
   });
 }
 
@@ -1134,8 +1235,30 @@ export async function addItem(
     const day = await db.days.get(dayId);
     if (!day) return;
     const others = await db.items.where('dayId').equals(dayId).toArray();
+    const targetName = normTitle(draft.title);
+    const sameNameSiblings = targetName
+      ? (await db.items.where('tripId').equals(tripId).toArray()).filter((i) => normTitle(i.title) === targetName)
+      : [];
+    const donor = pickDonor(sameNameSiblings);
+
+    const pulled: Partial<Item> = {};
+    if (donor) {
+      if (!draft.photos?.length && donor.photos?.length) {
+        pulled.photos = [...donor.photos];
+        if (!draft.photoLayout && donor.photoLayout) pulled.photoLayout = { ...donor.photoLayout };
+      }
+      if (!draft.mustDo?.length && donor.mustDo?.length) pulled.mustDo = [...donor.mustDo];
+      if (!draft.note?.trim() && donor.note) pulled.note = donor.note;
+      if (!draft.foodEntryId && donor.foodEntryId) pulled.foodEntryId = donor.foodEntryId;
+    }
+
     const it = cleanItem({
+      ...pulled,
       ...draft,
+      ...(pulled.photos && !draft.photos?.length ? { photos: pulled.photos, ...(pulled.photoLayout ? { photoLayout: pulled.photoLayout } : {}) } : {}),
+      ...(pulled.mustDo && !draft.mustDo?.length ? { mustDo: pulled.mustDo } : {}),
+      ...(pulled.note && !draft.note?.trim() ? { note: pulled.note } : {}),
+      ...(pulled.foodEntryId && !draft.foodEntryId ? { foodEntryId: pulled.foodEntryId } : {}),
       id,
       key: '',
       tripId,
@@ -1147,6 +1270,20 @@ export async function addItem(
     await db.items.put(it);
     await renumberDay(dayId);
     await afterEdit(tripId);
+
+    if (donor) {
+      const saved = await db.items.get(id);
+      const donorState = await db.itemStates.get([tripId, donor.key]);
+      if (saved && donorState?.checked?.length) {
+        await db.itemStates.put({
+          tripId,
+          itemKey: saved.key,
+          status: 'todo',
+          checked: [...donorState.checked],
+          updatedAt: now(),
+        });
+      }
+    }
   });
   return id;
 }
