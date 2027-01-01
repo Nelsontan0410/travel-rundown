@@ -409,6 +409,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
+  padding: 0;
   border-radius: var(--radius-md);
   border: var(--border-w) solid var(--color-border);
   background: var(--color-surface-muted);
@@ -416,6 +417,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+}
+.photoStage:hover, .sideBox:hover, .photoPreview:hover {
+  border-color: var(--color-accent);
+}
+.photoStage:disabled, .sideBox:disabled, .photoPreview:disabled {
+  opacity: 0.7;
+  cursor: wait;
 }
 
 .photoStageImg {
@@ -424,6 +433,23 @@
   object-fit: contain;
   background: var(--color-viewer-bg);
   display: block;
+}
+
+.stageActionBadge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-page) 88%, transparent);
+  border: var(--border-w) solid var(--color-border);
+  color: var(--color-text);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .sideBySide {
@@ -447,6 +473,9 @@
 }
 
 .sideBox {
+  position: relative;
+  width: 100%;
+  padding: 0;
   aspect-ratio: 3 / 4;
   border-radius: var(--radius-sm);
   border: var(--border-w) solid var(--color-border);
@@ -455,6 +484,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
 }
 
 .sideImg {
@@ -541,6 +571,7 @@
 .photoPreview {
   width: 84px;
   height: 84px;
+  padding: 0;
   border-radius: var(--radius-sm);
   border: var(--border-w) dashed var(--color-border);
   background: var(--color-surface-subtle);
@@ -550,6 +581,7 @@
   justify-content: center;
   color: var(--color-text-3);
   flex: 0 0 auto;
+  cursor: pointer;
 }
 
 .photoPreviewImg {

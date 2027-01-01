@@ -93,6 +93,8 @@ export default function PhotoThemePage() {
   const [compareMode, setCompareMode] = useState<'ref' | 'shot' | 'both'>('ref');
   const [busyShotPhoto, setBusyShotPhoto] = useState(false);
   const shotFileRef = useRef<HTMLInputElement>(null);
+  const [busyDetailRefPhoto, setBusyDetailRefPhoto] = useState(false);
+  const detailRefFileRef = useRef<HTMLInputElement>(null);
 
   // 新增/编辑机位弹层
   const [spotEditOpen, setSpotEditOpen] = useState(false);
@@ -204,6 +206,21 @@ export default function PhotoThemePage() {
     } finally {
       setBusyShotPhoto(false);
       if (shotFileRef.current) shotFileRef.current.value = '';
+    }
+  };
+
+  const handlePickDetailRefPhoto = async (files: FileList | null) => {
+    if (!activeSpot || !files?.length) return;
+    setBusyDetailRefPhoto(true);
+    try {
+      const keys = await ingestItemPhotos([files[0]]);
+      if (keys[0]) {
+        await updatePhotoSpot(activeSpot.id, { refPhotoKey: keys[0] });
+        toast(activeSpot.refPhotoKey ? '已更换参考样片' : '已上传参考样片');
+      }
+    } finally {
+      setBusyDetailRefPhoto(false);
+      if (detailRefFileRef.current) detailRefFileRef.current.value = '';
     }
   };
 
@@ -449,25 +466,71 @@ export default function PhotoThemePage() {
                 <div className={s.sideBySide}>
                   <div className={s.sideCard}>
                     <span className={s.sideLabel}>参考样片</span>
-                    <div className={s.sideBox}>
+                    <button
+                      type="button"
+                      className={s.sideBox}
+                      disabled={busyDetailRefPhoto}
+                      aria-label={activeSpot.refPhotoKey ? '更换参考样片' : '上传参考样片'}
+                      onClick={() => detailRefFileRef.current?.click()}
+                    >
                       <SpotImg photoKey={activeSpot.refPhotoKey} alt={`${activeSpot.name} 参考样片`} cls={s.sideImg} />
-                    </div>
+                      <span className={s.stageActionBadge}>
+                        <Icon name="Camera" size="xs" />
+                        <span>{busyDetailRefPhoto ? '上传中…' : activeSpot.refPhotoKey ? '点此更换' : '点此上传'}</span>
+                      </span>
+                    </button>
                   </div>
                   <div className={s.sideCard}>
                     <span className={s.sideLabel}>我的成品</span>
-                    <div className={s.sideBox}>
+                    <button
+                      type="button"
+                      className={s.sideBox}
+                      disabled={busyShotPhoto}
+                      aria-label={activeSpot.shotPhotoKey ? '更换我的成品照' : '上传我的成品照'}
+                      onClick={() => shotFileRef.current?.click()}
+                    >
                       <SpotImg photoKey={activeSpot.shotPhotoKey} alt={`${activeSpot.name} 我的成品`} cls={s.sideImg} />
-                    </div>
+                      <span className={s.stageActionBadge}>
+                        <Icon name="Camera" size="xs" />
+                        <span>{busyShotPhoto ? '上传中…' : activeSpot.shotPhotoKey ? '点此更换' : '点此上传'}</span>
+                      </span>
+                    </button>
                   </div>
                 </div>
               ) : (
-                <div className={s.photoStage}>
+                <button
+                  type="button"
+                  className={s.photoStage}
+                  disabled={compareMode === 'ref' ? busyDetailRefPhoto : busyShotPhoto}
+                  aria-label={
+                    compareMode === 'ref'
+                      ? activeSpot.refPhotoKey ? '更换参考样片' : '上传参考样片'
+                      : activeSpot.shotPhotoKey ? '更换我的成品照' : '上传我的成品照'
+                  }
+                  onClick={() => (compareMode === 'ref' ? detailRefFileRef.current?.click() : shotFileRef.current?.click())}
+                >
                   <SpotImg
                     photoKey={compareMode === 'ref' ? activeSpot.refPhotoKey : activeSpot.shotPhotoKey}
                     alt={activeSpot.name}
                     cls={s.photoStageImg}
                   />
-                </div>
+                  <span className={s.stageActionBadge}>
+                    <Icon name="Camera" size="xs" />
+                    <span>
+                      {compareMode === 'ref'
+                        ? busyDetailRefPhoto
+                          ? '上传中…'
+                          : activeSpot.refPhotoKey
+                            ? '点图更换样片'
+                            : '点图上传样片'
+                        : busyShotPhoto
+                          ? '上传中…'
+                          : activeSpot.shotPhotoKey
+                            ? '点图更换成品'
+                            : '点图上传成品'}
+                    </span>
+                  </span>
+                </button>
               )}
 
               <div className={s.checkBar}>
@@ -493,6 +556,13 @@ export default function PhotoThemePage() {
                 accept={PHOTO_ACCEPT}
                 hidden
                 onChange={(e) => void handlePickShotPhoto(e.target.files)}
+              />
+              <input
+                ref={detailRefFileRef}
+                type="file"
+                accept={PHOTO_ACCEPT}
+                hidden
+                onChange={(e) => void handlePickDetailRefPhoto(e.target.files)}
               />
 
               <div className={s.infoList}>
@@ -575,11 +645,17 @@ export default function PhotoThemePage() {
             <Field label="机位名称" hint="例如：雷门大灯笼仰拍、五重塔侧拍">
               <TextInput value={sf.name} placeholder="例如：雷门大灯笼" onChange={(e) => setSf({ ...sf, name: e.target.value })} />
             </Field>
-            <Field label="参考样片（可选）" hint="提前存好小红书/网图样片，现场对照拍摄">
+            <Field label="参考样片（可选）" hint="点击图框即可直接上传或更换样片">
               <div className={s.photoPick}>
-                <div className={s.photoPreview}>
+                <button
+                  type="button"
+                  className={s.photoPreview}
+                  disabled={busyRefPhoto}
+                  aria-label={sf.refPhotoKey ? '更换参考样片' : '上传参考样片'}
+                  onClick={() => refFileRef.current?.click()}
+                >
                   <SpotImg photoKey={sf.refPhotoKey} alt="参考样片" cls={s.photoPreviewImg} />
-                </div>
+                </button>
                 <div className={s.summaryActions}>
                   <Button type="button" size="sm" variant="outline" disabled={busyRefPhoto} onClick={() => refFileRef.current?.click()}>
                     {busyRefPhoto ? '处理中…' : sf.refPhotoKey ? '更换样片' : '上传参考样片'}
@@ -662,11 +738,17 @@ export default function PhotoThemePage() {
                 <TextInput value={tArea} placeholder="例如：浅草、涩谷" onChange={(e) => setTArea(e.target.value)} />
               </Field>
             </div>
-            <Field label="主题封面图（可选）">
+            <Field label="主题封面图（可选）" hint="点击图框即可直接上传或更换封面">
               <div className={s.photoPick}>
-                <div className={s.photoPreview}>
+                <button
+                  type="button"
+                  className={s.photoPreview}
+                  disabled={busyThemePhoto}
+                  aria-label={tCover ? '更换主题封面' : '上传主题封面'}
+                  onClick={() => themeFileRef.current?.click()}
+                >
                   <SpotImg photoKey={tCover} alt="主题封面" cls={s.photoPreviewImg} />
-                </div>
+                </button>
                 <div className={s.summaryActions}>
                   <Button type="button" size="sm" variant="outline" disabled={busyThemePhoto} onClick={() => themeFileRef.current?.click()}>
                     {busyThemePhoto ? '处理中…' : tCover ? '更换封面' : '上传封面'}

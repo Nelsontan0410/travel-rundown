@@ -27,12 +27,18 @@ function ThemeCover({ photoKey, alt }: { photoKey?: string; alt: string }) {
   );
 }
 
-function PhotoPickPreview({ photoKey }: { photoKey?: string }) {
+function PhotoPickPreview({ photoKey, onClick, disabled }: { photoKey?: string; onClick?: () => void; disabled?: boolean }) {
   const url = useBlobUrl(photoKey, true);
   return (
-    <div className={s.photoPreview}>
+    <button
+      type="button"
+      className={s.photoPreview}
+      disabled={disabled}
+      aria-label={photoKey ? '更换主题封面' : '上传主题封面'}
+      onClick={onClick}
+    >
       {photoKey && url ? <img className={s.photoPreviewImg} src={url} alt="" /> : <Icon name="Image" size="md" />}
-    </div>
+    </button>
   );
 }
 
@@ -370,9 +376,9 @@ export default function PhotosPage() {
                 <TextInput value={area} placeholder="例如：浅草、涩谷" onChange={(e) => setArea(e.target.value)} />
               </Field>
             </div>
-            <Field label="主题封面图（可选）" hint="不上传时会自动使用第一个机位的参考样片">
+            <Field label="主题封面图（可选）" hint="点击图框即可直接上传或更换封面；不上传时会自动使用第一个机位的参考样片">
               <div className={s.photoPick}>
-                <PhotoPickPreview photoKey={coverKey} />
+                <PhotoPickPreview photoKey={coverKey} disabled={busyPhoto} onClick={() => fileRef.current?.click()} />
                 <div className={s.summaryActions}>
                   <Button type="button" size="sm" variant="outline" disabled={busyPhoto} onClick={() => fileRef.current?.click()}>
                     {busyPhoto ? '处理中…' : coverKey ? '更换封面' : '上传封面'}
