@@ -16,6 +16,7 @@ import { exportBackup, exportTripPackage, updateTripInfo, setCover, setDepartTim
 import { THEME_LABEL } from '../components/TripTheme';
 import { seasonOf, SEASONS } from '../domain/theme';
 import { SyncSection } from './CloudParts';
+import { CloudHistorySheet } from './CloudHistorySheet';
 import { toast } from '../store/ui';
 import { deleteTripEverywhere } from '../cloud/session';
 import { cloudErrorText } from '../cloud/backend';
@@ -52,6 +53,7 @@ export default function TripSettingsPage() {
   const [factSheet, setFactSheet] = useState<'people' | 'time' | 'title' | null>(null);
   const [factVal, setFactVal] = useState('');
   const [exportSheet, setExportSheet] = useState(false);
+  const [historySheet, setHistorySheet] = useState(false);
   const pkg = useTripPackageInfo(tripId);
   const loaded = !!td;
   // 从「旅程」页的「邀请同伴」进来：滚到同步区块
@@ -232,6 +234,11 @@ export default function TripSettingsPage() {
         <Button block variant="outline" icon="Download" onClick={() => setExportSheet(true)}>
           导出旅行包
         </Button>
+        {trip.cloud && (
+          <Button block variant="outline" icon="RotateCcw" onClick={() => setHistorySheet(true)}>
+            云端历史版本恢复
+          </Button>
+        )}
         <Button variant="link" chevron={false} onClick={() => void restoreFromFile()}>
           恢复备份
         </Button>
@@ -385,6 +392,7 @@ export default function TripSettingsPage() {
           </FormActions>
         </form>
       </Sheet>
+      <CloudHistorySheet open={historySheet} tripId={trip.id} onClose={() => setHistorySheet(false)} />
     </Screen>
     </>
   );

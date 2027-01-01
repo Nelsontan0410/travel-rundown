@@ -10,6 +10,7 @@ import {
   type PhotoTheme,
   type PhotoThemeDraft,
 } from '../domain/photoSpots';
+import { recordDeletion, recordDeletions } from '../cloud/tombstones';
 
 const now = () => new Date().toISOString();
 const trim = (s: string | undefined) => {
@@ -92,9 +93,14 @@ export async function updatePhotoTheme(id: string, patch: Partial<PhotoThemeDraf
 
 /** 删除主题（同时删除其下的全部机位，并解除日程项对该主题的关联） */
 export async function deletePhotoTheme(id: string): Promise<void> {
+  let deletedTripId: string | undefined;
+  let deletedSpotIds: string[] = [];
   await db.transaction('rw', [db.photoThemes, db.photoSpots, db.items], async () => {
     const cur = await db.photoThemes.get(id);
     if (!cur) return;
+    deletedTripId = cur.tripId;
+    const spots = await db.photoSpots.where('themeId').equals(id).toArray();
+    deletedSpotIds = spots.map((s) => s.id);
     await db.photoSpots.where('themeId').equals(id).delete();
     await db.photoThemes.delete(id);
     const linked = await db.items.where('tripId').equals(cur.tripId).toArray();
@@ -106,6 +112,10 @@ export async function deletePhotoTheme(id: string): Promise<void> {
       }
     }
   });
+  if (deletedTripId) {
+    recordDeletion(deletedTripId, 'photoTheme', id);
+    if (deletedSpotIds.length) recordDeletions(deletedTripId, 'photoSpot', deletedSpotIds);
+  }
 }
 
 function cleanSpotDraft(d: Partial<PhotoSpotDraft>): Partial<PhotoSpotDraft> {
@@ -243,5 +253,7 @@ export async function setPhotoSpotShotPhoto(id: string, shotPhotoKey: string | u
 }
 
 export async function deletePhotoSpot(id: string): Promise<void> {
+  const cur = await db.photoSpots.get(id);
   await db.photoSpots.delete(id);
+  if (cur?.tripId) recordDeletion(cur.tripId, 'photoSpot', id);
 }

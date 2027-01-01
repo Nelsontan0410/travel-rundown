@@ -7,7 +7,8 @@ import { deleteTrip } from '../db/repo';
 import { useCloud } from '../store/cloud';
 import { backend, cloudErrorText, type CloudSession } from './backend';
 import { applyUpdate, checkUpdates, currentSnapshot, enableSync, publishUpdate } from './sync';
-import { diffSnapshots, sameOwnerPersonal } from './snapshot';
+import { diffSnapshots, sameOwnerPersonal, type TripSnapshot } from './snapshot';
+import { getDeletedSet } from './tombstones';
 import { loadEvents, watchEvents } from './notify';
 import { toast } from '../store/ui';
 
@@ -406,6 +407,60 @@ export interface AutoPushResult {
 }
 
 /**
+ * 自动同步安全阀：防止本机异常清空或大面积丢失数据时，静默把云端也覆盖清空。
+ * 只要消失的条目里有明确删除记录（Tombstone），就放行；否则拦截。
+ */
+export function detectSuspiciousWipe(
+  tripId: string,
+  base: TripSnapshot | undefined,
+  next: TripSnapshot,
+): string | null {
+  if (!base) return null;
+  const check = (
+    label: string,
+    baseIds: string[],
+    nextIds: Set<string>,
+    deleted: Set<string>,
+    minBase: number,
+  ): string | null => {
+    if (baseIds.length < minBase) return null;
+    const unexplainedMissing = baseIds.filter((id) => !nextIds.has(id) && !deleted.has(id));
+    if (!unexplainedMissing.length) return null;
+    if (nextIds.size === 0) return label;
+    if (unexplainedMissing.length >= 3 && unexplainedMissing.length / baseIds.length >= 0.6) return label;
+    return null;
+  };
+  const foodWarn = check(
+    '美食专区',
+    (base.food ?? []).map((f) => f.id),
+    new Set((next.food ?? []).map((f) => f.id)),
+    getDeletedSet(tripId, 'food'),
+    2,
+  );
+  if (foodWarn) return foodWarn;
+
+  const photoWarn = check(
+    '拍照机位',
+    (base.photoSpots ?? []).map((s) => s.id),
+    new Set((next.photoSpots ?? []).map((s) => s.id)),
+    getDeletedSet(tripId, 'photoSpot'),
+    2,
+  );
+  if (photoWarn) return photoWarn;
+
+  const itemWarn = check(
+    '每日行程',
+    base.items.map((i) => i.id),
+    new Set(next.items.map((i) => i.id)),
+    getDeletedSet(tripId, 'item'),
+    3,
+  );
+  if (itemWarn) return itemWarn;
+
+  return null;
+}
+
+/**
  * 2026-12-26 同账号多设备自动双向同步：
  * 对本机每份主用户（owner）旅程：先检查云端是否有另一台设备发的新版本（有则先拉取三方合并），
  * 若本机相对基准版本仍有共享内容或个人进度改动，则自动发布到云端。
@@ -442,8 +497,11 @@ export async function autoPushOwnerTrips(): Promise<AutoPushResult> {
         const { snapshot } = await currentSnapshot(t.id, 'fast');
         const diff = diffSnapshots(base?.snapshot, snapshot);
         const personalChanged = !sameOwnerPersonal(base?.snapshot.ownerPersonal, snapshot.ownerPersonal);
-        const suspiciousFoodWipe = (base?.snapshot.food?.length ?? 0) >= 2 && (snapshot.food?.length ?? 0) === 0;
-        if (!suspiciousFoodWipe && (diff.count > 0 || personalChanged)) {
+        const wipeReason = detectSuspiciousWipe(t.id, base?.snapshot, snapshot);
+        if (wipeReason) {
+          console.warn('[cloud] 拦截异常自动同步（防止清空云端）', t.id, wipeReason);
+          toast(`已暂停自动同步：检测到「${wipeReason}」本机大幅减少，为保护云端资料未自动覆盖。可在旅程设置查看或恢复。`);
+        } else if (diff.count > 0 || personalChanged) {
           await publishUpdate(t.id, '自动同步', false);
           out.pushed.push(t.title || '未命名旅程');
         }

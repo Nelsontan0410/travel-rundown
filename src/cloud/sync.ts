@@ -13,6 +13,7 @@ import { isLinkDoc, LINK_MIME } from '../domain/bookings';
 import { backend, type PublishSummary } from './backend';
 import { buildSnapshot, diffSnapshots, stable, type SnapshotDiff, type TripSnapshot } from './snapshot';
 import { localEdits, mergeSnapshot, type Choice, type Conflict } from './merge';
+import { clearDeletion, getDeletedSet } from './tombstones';
 
 const now = () => new Date().toISOString();
 
@@ -424,20 +425,56 @@ export async function applyUpdate(
       }
     }
 
-    // 美食册：按 id 三方合并（防止另一台设备本机表为空时误把云端整本美食删空）
+    // 美食册：并集合并 + 明确删除记录（Tombstone）
+    // 只有本机用户明确点过「删除」才删除云端美食；本机表为空或旧缓存绝不会误把云端美食抹掉
     {
       const oldF = await db.foodEntries.where('tripId').equals(tripId).toArray();
       const oldById = new Map(oldF.map((f) => [f.id, f]));
-      const protectEmptyLocal = oldF.length === 0 && (inc.food?.length ?? 0) > 0;
-      const pick =
-        localSnap && !protectEmptyLocal
-          ? merge3(sharedEntities(bs, ['food']), sharedEntities(localSnap, ['food']), sharedEntities(inc, ['food']), (e) => e.id, (e) => e.core)
-          : [
-              ...(inc.food ?? []).map((f) => ({ id: f.id, from: 'incoming' as const })),
-              // 加入前自己手机上同一份旅程已经有的美食（极少见）保留
-              ...oldF.filter((f) => !(inc.food ?? []).some((x) => x.id === f.id)).map((f) => ({ id: f.id, from: 'local' as const })),
-            ];
-      const incF = new Map((inc.food ?? []).map((f) => [f.id, f]));
+      const deletedFoods = getDeletedSet(tripId, 'food');
+      const incList = inc.food ?? [];
+      const incF = new Map(incList.map((f) => [f.id, f]));
+      const baseCore = new Map(sharedEntities(bs, ['food']).map((e) => [e.id, e.core]));
+      const localCore = new Map(sharedEntities(localSnap, ['food']).map((e) => [e.id, e.core]));
+      const incCore = new Map(sharedEntities(inc, ['food']).map((e) => [e.id, e.core]));
+
+      const pick: { id: string; from: 'local' | 'incoming' }[] = [];
+      const seen = new Set<string>();
+      for (const f of incList) {
+        seen.add(f.id);
+        const lv = oldById.get(f.id);
+        if (!lv) {
+          // 仅云端有：只有本机明确点过删除且云端未修改该项时才跳过，否则保留云端
+          const bc = baseCore.get(f.id);
+          const ic = incCore.get(f.id);
+          const theirsChanged = bc !== undefined && ic !== bc;
+          if (deletedFoods.has(f.id) && !theirsChanged) continue;
+          pick.push({ id: f.id, from: 'incoming' });
+        } else if (!localSnap) {
+          pick.push({ id: f.id, from: 'incoming' });
+        } else {
+          const bc = baseCore.get(f.id);
+          const lc = localCore.get(f.id);
+          const ic = incCore.get(f.id);
+          if (lc === ic) pick.push({ id: f.id, from: 'incoming' });
+          else if (bc !== undefined && lc === bc) pick.push({ id: f.id, from: 'incoming' });
+          else if (bc !== undefined && ic === bc) pick.push({ id: f.id, from: 'local' });
+          else if (effectiveRole === 'owner') {
+            const incStamp = (v as { createdAt?: string }).createdAt ?? '';
+            pick.push({ id: f.id, from: (lv.updatedAt ?? '') > incStamp ? 'local' : 'incoming' });
+          } else {
+            pick.push({ id: f.id, from: 'incoming' });
+          }
+        }
+      }
+      for (const f of oldF) {
+        if (seen.has(f.id)) continue;
+        // 仅本机有：若云端上次基准里曾有它且本机没改过，说明另一台设备明确删了它；否则保留本机新增或改动
+        const bc = baseCore.get(f.id);
+        const lc = localCore.get(f.id);
+        if (localSnap && bc !== undefined && lc === bc) continue;
+        pick.push({ id: f.id, from: 'local' });
+      }
+
       const next: FoodEntry[] = [];
       for (const r of pick) {
         if (r.from === 'local') {
@@ -456,32 +493,75 @@ export async function applyUpdate(
       await db.foodEntries.bulkPut(next);
     }
 
-    // 拍照机位专区：同步主用户主题和机位，保留本机已拍打卡与成品照
-    if (inc.photoThemes || inc.photoSpots) {
+    // 拍照机位专区：并集合并 + 明确删除记录（Tombstone），并保留本机已拍打卡与成品照
+    {
       const oldThemes = await db.photoThemes.where('tripId').equals(tripId).toArray();
       const oldSpots = await db.photoSpots.where('tripId').equals(tripId).toArray();
-      const oldSpotById = new Map(oldSpots.map((s) => [s.id, s]));
-      const incThemes = (inc.photoThemes ?? []).map((pt) => ({ ...pt, tripId }));
-      const incSpots = (inc.photoSpots ?? []).map((ps) => {
-        const prev = oldSpotById.get(ps.id);
-        return {
+      const deletedThemes = getDeletedSet(tripId, 'photoTheme');
+      const deletedSpots = getDeletedSet(tripId, 'photoSpot');
+
+      const mergePhotoList = <T extends { id: string; updatedAt?: string }>(
+        baseList: T[] | undefined,
+        localList: T[],
+        incList: T[] | undefined,
+        deleted: Set<string>,
+        enrich?: (incItem: T, localItem: T | undefined) => T,
+      ): T[] => {
+        const bMap = new Map((baseList ?? []).map((x) => [x.id, x]));
+        const lMap = new Map(localList.map((x) => [x.id, x]));
+        const out: T[] = [];
+        const seen = new Set<string>();
+        for (const iv of incList ?? []) {
+          seen.add(iv.id);
+          const lv = lMap.get(iv.id);
+          const bv = bMap.get(iv.id);
+          const normInc = enrich ? enrich(iv, lv) : iv;
+          if (!lv) {
+            const theirsChanged = bv !== undefined && stable(iv) !== stable(bv);
+            if (deleted.has(iv.id) && !theirsChanged) continue;
+            out.push(normInc);
+          } else {
+            if (stable(lv) === stable(normInc)) out.push(normInc);
+            else if (bv && stable(lv) === stable(bv)) out.push(normInc);
+            else if (bv && stable(iv) === stable(bv)) out.push(lv);
+            else out.push((lv.updatedAt ?? '') > (iv.updatedAt ?? '') ? lv : normInc);
+          }
+        }
+        for (const lv of localList) {
+          if (seen.has(lv.id)) continue;
+          const bv = bMap.get(lv.id);
+          if (bv && stable(lv) === stable(bv) && incList !== undefined) continue;
+          out.push(lv);
+        }
+        return out;
+      };
+
+      const nextThemes = mergePhotoList(
+        bs?.photoThemes,
+        oldThemes,
+        inc.photoThemes?.map((pt) => ({ ...pt, tripId })),
+        deletedThemes,
+      );
+      const nextSpots = mergePhotoList(
+        bs?.photoSpots,
+        oldSpots,
+        inc.photoSpots?.map((ps) => ({ ...ps, tripId })),
+        deletedSpots,
+        (ps, prev) => ({
           ...ps,
           tripId,
-          // 保留本机自己的打卡状态与成品照（除非主用户也填了）
           shot: ps.shot || prev?.shot || false,
           shotPhotoKey: ps.shotPhotoKey ?? prev?.shotPhotoKey,
-        };
-      });
-      const incThemeIds = new Set(incThemes.map((pt) => pt.id));
-      const incSpotIds = new Set(incSpots.map((ps) => ps.id));
-      const baseThemeIds = new Set((bs?.photoThemes ?? []).map((pt) => pt.id));
-      const baseSpotIds = new Set((bs?.photoSpots ?? []).map((ps) => ps.id));
-      const keptThemes = oldThemes.filter((pt) => !incThemeIds.has(pt.id) && !baseThemeIds.has(pt.id));
-      const keptSpots = oldSpots.filter((ps) => !incSpotIds.has(ps.id) && !baseSpotIds.has(ps.id));
-      await db.photoThemes.bulkDelete(oldThemes.map((pt) => pt.id));
-      await db.photoSpots.bulkDelete(oldSpots.map((ps) => ps.id));
-      if (incThemes.length || keptThemes.length) await db.photoThemes.bulkPut([...incThemes, ...keptThemes]);
-      if (incSpots.length || keptSpots.length) await db.photoSpots.bulkPut([...incSpots, ...keptSpots]);
+        }),
+      );
+      if (oldThemes.length || nextThemes.length) {
+        await db.photoThemes.bulkDelete(oldThemes.map((pt) => pt.id));
+        if (nextThemes.length) await db.photoThemes.bulkPut(nextThemes);
+      }
+      if (oldSpots.length || nextSpots.length) {
+        await db.photoSpots.bulkDelete(oldSpots.map((ps) => ps.id));
+        if (nextSpots.length) await db.photoSpots.bulkPut(nextSpots);
+      }
     }
 
     // 2026-12-26 同账号主用户多设备同步：合并主用户个人进度（勾选、记账、穿搭打包、主题）；同伴端完全忽略
@@ -787,6 +867,7 @@ export async function recoverFoodFromCloudHistory(tripId: string): Promise<Recov
     if (toPut.length) {
       await db.foodEntries.bulkPut(toPut);
       restoredCount = toPut.length;
+      for (const f of toPut) clearDeletion(tripId, 'food', f.id);
     }
   });
 
@@ -807,3 +888,155 @@ export async function recoverFoodFromCloudHistory(tripId: string): Promise<Recov
         : `云端历史版本 v${foundVer ?? '?'} 的 ${foundFoods.length} 道美食都已在本机`,
   };
 }
+
+export interface CloudVersionSummary {
+  version: number;
+  createdAt: string;
+  note?: string;
+  itemsCount: number;
+  foodCount: number;
+  photoThemesCount: number;
+  photoSpotsCount: number;
+}
+
+/** 列出云端最近的历史版本摘要（从最新版往前拉，默认 20 个，支持传 beforeVersion 继续往前翻） */
+export async function listCloudVersions(
+  tripId: string,
+  limit = 20,
+  beforeVersion?: number,
+): Promise<{ items: CloudVersionSummary[]; oldestVersion: number; topVersion: number }> {
+  const be = await backend();
+  const s = await be.getSession();
+  if (!s) throw new Error('请先登录云端账号');
+  const trip = await db.trips.get(tripId);
+  const latestInfo = (await be.latest([tripId]))[0];
+  const topVersion = Math.max(latestInfo?.version ?? 0, trip?.cloud?.version ?? 0);
+  if (topVersion <= 0) return { items: [], oldestVersion: 0, topVersion: 0 };
+
+  const start = beforeVersion ? Math.min(topVersion, beforeVersion - 1) : topVersion;
+  const end = Math.max(1, start - limit + 1);
+  const out: CloudVersionSummary[] = [];
+  const BATCH = 10;
+  for (let hi = start; hi >= end; hi -= BATCH) {
+    const vers: number[] = [];
+    for (let v = hi; v >= Math.max(end, hi - BATCH + 1); v -= 1) vers.push(v);
+    const rows = await Promise.all(vers.map((v) => be.fetchVersion(tripId, v).catch(() => null)));
+    for (const r of rows) {
+      if (!r) continue;
+      out.push({
+        version: r.version,
+        createdAt: r.createdAt,
+        note: r.note,
+        itemsCount: r.snapshot.items.length,
+        foodCount: r.snapshot.food?.length ?? 0,
+        photoThemesCount: r.snapshot.photoThemes?.length ?? 0,
+        photoSpotsCount: r.snapshot.photoSpots?.length ?? 0,
+      });
+    }
+  }
+  return { items: out, oldestVersion: end, topVersion };
+}
+
+/**
+ * 从指定的云端历史版本恢复数据：
+ * - food: 恢复该版本的美食与照片（保留当前已有的不重名美食）
+ * - photos: 恢复该版本的拍照主题与机位
+ * - all: 整份旅程回滚到该版本（行程、美食、机位、附件）
+ */
+export async function restoreCloudVersion(
+  tripId: string,
+  version: number,
+  scope: 'all' | 'food' | 'photos',
+): Promise<{ message: string }> {
+  const be = await backend();
+  const s = await be.getSession();
+  if (!s) throw new Error('请先登录云端账号');
+  const trip = await db.trips.get(tripId);
+  if (!trip) throw new Error('旅程不存在');
+  const v = await be.fetchVersion(tripId, version);
+  if (!v) throw new Error(`找不到云端版本 v${version}`);
+
+  const ts = now();
+
+  if (scope === 'food') {
+    const foundFoods = v.snapshot.food ?? [];
+    if (!foundFoods.length) return { message: `v${version} 里没有美食记录` };
+    const wanted = new Map<string, { hash: string; mime?: string }>();
+    for (const f of foundFoods) {
+      if (!f.photoHash) continue;
+      const key = cloudBlobKey(f.photoHash);
+      if (!wanted.has(key)) wanted.set(key, { hash: f.photoHash, mime: f.photoMime });
+      if (f.thumbHash) {
+        const tk = thumbKeyOf(key);
+        if (!wanted.has(tk)) wanted.set(tk, { hash: f.thumbHash, mime: 'image/jpeg' });
+      }
+    }
+    const have = new Set(wanted.size ? ((await db.blobs.where('key').anyOf([...wanted.keys()]).primaryKeys()) as string[]) : []);
+    const blobsToPut: { key: string; blob: Blob }[] = [];
+    for (const [key, w] of wanted) {
+      if (have.has(key)) continue;
+      try {
+        const raw = await be.download(filePath(tripId, w.hash));
+        const blob = w.mime && raw.type !== w.mime ? new Blob([raw], { type: w.mime }) : raw;
+        blobsToPut.push({ key, blob });
+      } catch {
+        /* 忽略单张下载失败 */
+      }
+    }
+    await db.transaction('rw', db.foodEntries, db.blobs, async () => {
+      if (blobsToPut.length) await db.blobs.bulkPut(blobsToPut);
+      const toPut: FoodEntry[] = foundFoods.map((f) => {
+        const { photoHash, photoMime: _m, thumbHash: _t, ...rest } = f;
+        void _m;
+        void _t;
+        clearDeletion(tripId, 'food', f.id);
+        return { ...rest, tripId, ...(photoHash ? { photoKey: cloudBlobKey(photoHash) } : {}), updatedAt: ts };
+      });
+      await db.foodEntries.bulkPut(toPut);
+    });
+    if (trip.cloud?.role === 'owner') {
+      try {
+        await publishUpdate(tripId, `从 v${version} 恢复美食专区`, false);
+      } catch {
+        /* ignore */
+      }
+    }
+    return { message: `已从 v${version} 恢复 ${foundFoods.length} 道美食` };
+  }
+
+  if (scope === 'photos') {
+    const themes = (v.snapshot.photoThemes ?? []).map((pt) => ({ ...pt, tripId, updatedAt: ts }));
+    const spots = (v.snapshot.photoSpots ?? []).map((ps) => ({ ...ps, tripId, updatedAt: ts }));
+    if (!themes.length && !spots.length) return { message: `v${version} 里没有拍照机位记录` };
+    await db.transaction('rw', db.photoThemes, db.photoSpots, async () => {
+      for (const t of themes) clearDeletion(tripId, 'photoTheme', t.id);
+      for (const p of spots) clearDeletion(tripId, 'photoSpot', p.id);
+      if (themes.length) await db.photoThemes.bulkPut(themes);
+      if (spots.length) await db.photoSpots.bulkPut(spots);
+    });
+    if (trip.cloud?.role === 'owner') {
+      try {
+        await publishUpdate(tripId, `从 v${version} 恢复拍照机位`, false);
+      } catch {
+        /* ignore */
+      }
+    }
+    return { message: `已从 v${version} 恢复 ${themes.length} 个主题、${spots.length} 个机位` };
+  }
+
+  // scope === 'all'：整份快照回滚（先清空本机基准以便直接采纳该版本，再重新发布）
+  for (const f of v.snapshot.food ?? []) clearDeletion(tripId, 'food', f.id);
+  for (const t of v.snapshot.photoThemes ?? []) clearDeletion(tripId, 'photoTheme', t.id);
+  for (const p of v.snapshot.photoSpots ?? []) clearDeletion(tripId, 'photoSpot', p.id);
+  await db.cloudBases.delete(tripId);
+  await applyUpdate(tripId, v, {}, { ownerName: trip.cloud?.ownerName, role: trip.cloud?.role });
+  if (trip.cloud?.role === 'owner') {
+    try {
+      await publishUpdate(tripId, `从 v${version} 恢复整份旅程`, false);
+    } catch {
+      /* ignore */
+    }
+  }
+  return { message: `已将旅程恢复到 v${version}` };
+}
+

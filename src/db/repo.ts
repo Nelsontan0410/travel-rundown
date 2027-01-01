@@ -17,6 +17,7 @@ import type { PhotoSpot, PhotoTheme } from '../domain/photoSpots';
 import { isLinkDoc, LINK_MIME } from '../domain/bookings';
 import { tripToMd } from '../importer/serialize';
 import { photoBlobKey, sha256Hex, thumbKeyOf } from '../lib/photo';
+import { recordDeletion } from '../cloud/tombstones';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_TRANSLATE,
@@ -1290,9 +1291,11 @@ export async function addItem(
 
 /** 删除一项：完成状态一起删；证明和账本只解除关联，不删除 */
 export async function deleteItem(itemId: string): Promise<void> {
+  let deletedTripId: string | undefined;
   await db.transaction('rw', EDIT_TABLES(), async () => {
     const it = await db.items.get(itemId);
     if (!it) return;
+    deletedTripId = it.tripId;
     const ts = now();
     await db.items.delete(itemId);
     await db.itemStates.delete([it.tripId, it.key]);
@@ -1305,6 +1308,7 @@ export async function deleteItem(itemId: string): Promise<void> {
     await renumberDay(it.dayId);
     await afterEdit(it.tripId);
   });
+  if (deletedTripId) recordDeletion(deletedTripId, 'item', itemId);
 }
 
 /** 在同一天里上移 / 下移 */

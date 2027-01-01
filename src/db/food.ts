@@ -4,6 +4,7 @@ import { db } from './schema';
 import { uuid } from './uuid';
 import { thumbKeyOf } from '../lib/photo';
 import { cleanFoodDraft, FOOD_LIMITS, foodPhotoKeyPrefix, pickTripForFood, validateFood, type FoodDraft, type FoodEntry } from '../domain/food';
+import { recordDeletion } from '../cloud/tombstones';
 
 const now = () => new Date().toISOString();
 
@@ -120,9 +121,11 @@ export async function patchFoodEntries(updates: { id: string; area?: string; mus
 
 /** 删除一道美食和它的照片，并清理行程项对它的关联 */
 export async function deleteFoodEntry(id: string): Promise<void> {
+  let deletedTripId: string | undefined;
   await db.transaction('rw', db.foodEntries, db.blobs, db.items, async () => {
     const cur = await db.foodEntries.get(id);
     if (!cur) return;
+    deletedTripId = cur.tripId;
     await db.blobs.bulkDelete(photoKeys(cur.photoKey));
     await db.foodEntries.delete(id);
     if (cur.tripId) {
@@ -135,6 +138,7 @@ export async function deleteFoodEntry(id: string): Promise<void> {
       }
     }
   });
+  if (deletedTripId) recordDeletion(deletedTripId, 'food', id);
 }
 
 /** 全部美食照片的键（备份用） */
