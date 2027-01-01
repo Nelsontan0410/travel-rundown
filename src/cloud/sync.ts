@@ -609,35 +609,137 @@ export async function detachLocal(tripId: string): Promise<void> {
 
 export const newTripId = () => uuid();
 
+export interface RecoverFoodResult {
+  restored: number;
+  fromVersion?: number;
+  source?: 'local-orphan' | 'local-base' | 'cloud-history';
+  detail: string;
+}
+
 /**
- * 从云端历史版本（trip_versions）找回最近的非空美食专区记录与照片：
- * 从最新版本往前逐个扫描（最多 40 个版本），找到最近一次包含美食的快照后下载照片、写入本机，
- * 若当前是主用户则顺便自动发布一个新版本同步给其他设备。
+ * 深度找回美食专区记录与照片：
+ * 1) 检查本机 foodEntries 里是否有孤立/未归属到现有旅程的美食；
+ * 2) 检查本机 cloudBases 基准快照；
+ * 3) 从云端最新版本一直往回扫到 v1（分批并发，不限 40 个版本），找到最近一次包含美食的快照并恢复照片；
+ * 4) 若当前旅程所有版本都没有，额外检查同账号下其他旅程是否有美食并在 detail 里说明。
  */
-export async function recoverFoodFromCloudHistory(
-  tripId: string,
-): Promise<{ restored: number; fromVersion?: number }> {
-  const be = await backend();
-  const s = await be.getSession();
-  if (!s) throw new Error('请先登录云端账号');
+export async function recoverFoodFromCloudHistory(tripId: string): Promise<RecoverFoodResult> {
   const trip = await db.trips.get(tripId);
   if (!trip) throw new Error('旅程不存在');
+
+  // 1) 本机孤立美食检查（tripId 缺失或指向已删旅程）
+  const [allLocalFoods, allTrips] = await Promise.all([db.foodEntries.toArray(), db.trips.toArray()]);
+  const tripIds = new Set(allTrips.map((t) => t.id));
+  const orphans = allLocalFoods.filter((f) => !f.tripId || !tripIds.has(f.tripId));
+  if (orphans.length > 0) {
+    const ts = now();
+    await db.transaction('rw', db.foodEntries, async () => {
+      for (const f of orphans) await db.foodEntries.update(f.id, { tripId, updatedAt: ts });
+    });
+    if (trip.cloud?.role === 'owner') {
+      try {
+        await publishUpdate(tripId, '恢复本机未归属美食', false);
+      } catch {
+        /* 忽略网络发布失败 */
+      }
+    }
+    return {
+      restored: orphans.length,
+      source: 'local-orphan',
+      detail: `已从本机找回 ${orphans.length} 道未归属旅程的美食`,
+    };
+  }
+
+  // 2) 检查本机 cloudBases 快照
+  const localBase = await db.cloudBases.get(tripId);
+  const localBaseFoods = localBase?.snapshot.food ?? [];
+
+  // 3) 扫描云端全部历史版本（v1 .. topVer）
+  const be = await backend();
+  const s = await be.getSession();
+  if (!s) {
+    if (localBaseFoods.length > 0) {
+      const ts = now();
+      let restoredCount = 0;
+      await db.transaction('rw', db.foodEntries, async () => {
+        const curIds = new Set((await db.foodEntries.where('tripId').equals(tripId).toArray()).map((x) => x.id));
+        const toPut: FoodEntry[] = [];
+        for (const f of localBaseFoods) {
+          if (curIds.has(f.id)) continue;
+          const { photoHash, photoMime: _m, thumbHash: _t, ...rest } = f;
+          void _m;
+          void _t;
+          toPut.push({ ...rest, tripId, ...(photoHash ? { photoKey: cloudBlobKey(photoHash) } : {}), updatedAt: ts });
+        }
+        if (toPut.length) {
+          await db.foodEntries.bulkPut(toPut);
+          restoredCount = toPut.length;
+        }
+      });
+      return { restored: restoredCount, source: 'local-base', detail: `未登录云端，已从本机缓存找回 ${restoredCount} 道美食` };
+    }
+    throw new Error('请先登录云端账号');
+  }
+
   const latestInfo = (await be.latest([tripId]))[0];
   const topVer = Math.max(latestInfo?.version ?? 0, trip.cloud?.version ?? 0);
-  if (topVer <= 0) return { restored: 0 };
 
   let foundVer: number | undefined;
   let foundFoods: NonNullable<TripSnapshot['food']> = [];
-  const minVer = Math.max(1, topVer - 40);
-  for (let ver = topVer; ver >= minVer; ver -= 1) {
-    const v = await be.fetchVersion(tripId, ver);
-    if (v?.snapshot.food && v.snapshot.food.length > 0) {
-      foundVer = ver;
-      foundFoods = v.snapshot.food;
-      break;
+  let scannedCount = 0;
+
+  if (topVer > 0) {
+    const BATCH = 10;
+    for (let hi = topVer; hi >= 1 && !foundVer; hi -= BATCH) {
+      const vers: number[] = [];
+      for (let v = hi; v >= Math.max(1, hi - BATCH + 1); v -= 1) vers.push(v);
+      const results = await Promise.all(
+        vers.map((v) => be.fetchVersion(tripId, v).catch(() => null)),
+      );
+      for (let i = 0; i < vers.length; i += 1) {
+        const r = results[i];
+        if (r) scannedCount += 1;
+        if (r?.snapshot.food && r.snapshot.food.length > 0) {
+          foundVer = vers[i];
+          foundFoods = r.snapshot.food;
+          break;
+        }
+      }
     }
   }
-  if (!foundVer || !foundFoods.length) return { restored: 0 };
+
+  if (!foundFoods.length && localBaseFoods.length > 0) {
+    foundFoods = localBaseFoods;
+    foundVer = localBase?.version;
+  }
+
+  if (!foundFoods.length) {
+    // 4) 诊断：看看本机其他旅程和云端其他旅程有没有美食
+    const otherLocal = allLocalFoods.filter((f) => f.tripId && f.tripId !== tripId);
+    const otherLocalSummary = otherLocal.length
+      ? `本机其他旅程有 ${otherLocal.length} 道美食`
+      : `本机全部旅程共 0 道美食`;
+    let otherCloudSummary = '';
+    try {
+      const myTrips = await be.myTrips();
+      const others = myTrips.filter((t) => t.id !== tripId);
+      const hits: string[] = [];
+      for (const ot of others.slice(0, 6)) {
+        const v = await be.fetchVersion(ot.id).catch(() => null);
+        const cnt = v?.snapshot.food?.length ?? 0;
+        if (cnt > 0) hits.push(`「${ot.title}」(${cnt}道)`);
+      }
+      if (hits.length) otherCloudSummary = `；云端其他旅程发现美食：${hits.join('、')}`;
+      else if (others.length) otherCloudSummary = `；云端另检查了 ${others.length} 份旅程最新版也无美食`;
+    } catch {
+      /* 诊断失败不影响主流程 */
+    }
+    const verInfo = topVer > 0 ? `已扫描「${trip.title}」v1–v${topVer}（读到 ${scannedCount} 个版本）均无美食` : `「${trip.title}」在云端暂无历史版本（topVer=0）`;
+    return {
+      restored: 0,
+      detail: `${verInfo}；${otherLocalSummary}${otherCloudSummary}`,
+    };
+  }
 
   // 下载缺失的美食原图与缩略图
   const wanted = new Map<string, { hash: string; mime?: string }>();
@@ -690,10 +792,18 @@ export async function recoverFoodFromCloudHistory(
 
   if (restoredCount > 0 && trip.cloud?.role === 'owner') {
     try {
-      await publishUpdate(tripId, `从 v${foundVer} 恢复美食专区`, false);
+      await publishUpdate(tripId, `从 v${foundVer ?? '?'} 恢复美食专区`, false);
     } catch {
       /* 即使网络发布失败，本机也已经恢复好了 */
     }
   }
-  return { restored: restoredCount, fromVersion: foundVer };
+  return {
+    restored: restoredCount,
+    fromVersion: foundVer,
+    source: 'cloud-history',
+    detail:
+      restoredCount > 0
+        ? `已从云端历史版本 v${foundVer ?? '?'} 找回 ${restoredCount} 道美食`
+        : `云端历史版本 v${foundVer ?? '?'} 的 ${foundFoods.length} 道美食都已在本机`,
+  };
 }

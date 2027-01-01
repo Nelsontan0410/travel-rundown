@@ -40,6 +40,7 @@ export default function DatabasePage() {
   const [del, setDel] = useState<FoodEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [recoverMsg, setRecoverMsg] = useState<string | null>(null);
   const missingCount = foods ? foods.filter((f) => !f.area?.trim() || !(f.mustEat && f.mustEat.length)).length : 0;
   const activeCount = countActiveFoodFilters(filter);
   const list = foods ? applyFoodFilter(foods, filter, q) : [];
@@ -47,17 +48,15 @@ export default function DatabasePage() {
   const handleRecover = async () => {
     if (!foodTrip || recovering) return;
     setRecovering(true);
+    setRecoverMsg('正在扫描全部云端历史版本，请稍等…');
     try {
       const r = await recoverFoodFromCloudHistory(foodTrip.id);
-      if (r.restored > 0) {
-        toast(`已从云端历史版本 v${r.fromVersion} 找回 ${r.restored} 道美食`);
-      } else if (r.fromVersion) {
-        toast(`云端历史版本 v${r.fromVersion} 的美食都已在本机`);
-      } else {
-        toast('云端历史版本里没有找到已保存的美食');
-      }
+      setRecoverMsg(r.detail);
+      toast(r.detail);
     } catch (e) {
-      toast(`找回失败：${(e as Error).message || '请稍后再试'}`);
+      const msg = `找回失败：${(e as Error).message || '请稍后再试'}`;
+      setRecoverMsg(msg);
+      toast(msg);
     } finally {
       setRecovering(false);
     }
@@ -109,6 +108,7 @@ export default function DatabasePage() {
               </button>
             )}
           </div>
+          {recoverMsg && <p className={d.count}>{recoverMsg}</p>}
           {foods === undefined ? null : foods.length === 0 ? (
             <div className={d.empty}>
               <Icon name="Utensils" size="lg" />

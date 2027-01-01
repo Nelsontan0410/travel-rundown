@@ -49,6 +49,7 @@ export default function GalleryPage() {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [recoverMsg, setRecoverMsg] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('gallery');
   const [layout, setLayout] = useState<'gallery' | 'expanded'>('gallery');
   /** 现在在上半屏的美食 */
@@ -62,17 +63,15 @@ export default function GalleryPage() {
   const handleRecover = async () => {
     if (!foodTrip || recovering) return;
     setRecovering(true);
+    setRecoverMsg('正在扫描全部云端历史版本，请稍等…');
     try {
       const r = await recoverFoodFromCloudHistory(foodTrip.id);
-      if (r.restored > 0) {
-        toast(`已从云端历史版本 v${r.fromVersion} 找回 ${r.restored} 道美食`);
-      } else if (r.fromVersion) {
-        toast(`云端历史版本 v${r.fromVersion} 的美食都已在本机`);
-      } else {
-        toast('云端历史版本里没有找到已保存的美食');
-      }
+      setRecoverMsg(r.detail);
+      toast(r.detail);
     } catch (e) {
-      toast(`找回失败：${(e as Error).message || '请稍后再试'}`);
+      const msg = `找回失败：${(e as Error).message || '请稍后再试'}`;
+      setRecoverMsg(msg);
+      toast(msg);
     } finally {
       setRecovering(false);
     }
@@ -499,9 +498,10 @@ export default function GalleryPage() {
               {foodTrip && (
                 <button type="button" className={g.emptyBtn} disabled={recovering} onClick={() => void handleRecover()}>
                   <Icon name="RotateCcw" size="sm" />
-                  {recovering ? '正在从云端历史找回…' : '从云端历史版本找回美食'}
+                  {recovering ? '正在扫描全部历史版本…' : '从云端历史版本找回美食'}
                 </button>
               )}
+              {recoverMsg && <p className={g.emptyText}>{recoverMsg}</p>}
               <button type="button" className={foodTrip ? g.emptyBtnOutline : g.emptyBtn} onClick={() => nav('/food/database/new')}>
                 <Icon name="Plus" size="sm" />
                 新增美食
