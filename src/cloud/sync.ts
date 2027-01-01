@@ -424,17 +424,19 @@ export async function applyUpdate(
       }
     }
 
-    // 美食册：按 id 三方合并
+    // 美食册：按 id 三方合并（防止另一台设备本机表为空时误把云端整本美食删空）
     {
       const oldF = await db.foodEntries.where('tripId').equals(tripId).toArray();
       const oldById = new Map(oldF.map((f) => [f.id, f]));
-      const pick = localSnap
-        ? merge3(sharedEntities(bs, ['food']), sharedEntities(localSnap, ['food']), sharedEntities(inc, ['food']), (e) => e.id, (e) => e.core)
-        : [
-            ...(inc.food ?? []).map((f) => ({ id: f.id, from: 'incoming' as const })),
-            // 加入前自己手机上同一份旅程已经有的美食（极少见）保留
-            ...oldF.filter((f) => !(inc.food ?? []).some((x) => x.id === f.id)).map((f) => ({ id: f.id, from: 'local' as const })),
-          ];
+      const protectEmptyLocal = oldF.length === 0 && (inc.food?.length ?? 0) > 0;
+      const pick =
+        localSnap && !protectEmptyLocal
+          ? merge3(sharedEntities(bs, ['food']), sharedEntities(localSnap, ['food']), sharedEntities(inc, ['food']), (e) => e.id, (e) => e.core)
+          : [
+              ...(inc.food ?? []).map((f) => ({ id: f.id, from: 'incoming' as const })),
+              // 加入前自己手机上同一份旅程已经有的美食（极少见）保留
+              ...oldF.filter((f) => !(inc.food ?? []).some((x) => x.id === f.id)).map((f) => ({ id: f.id, from: 'local' as const })),
+            ];
       const incF = new Map((inc.food ?? []).map((f) => [f.id, f]));
       const next: FoodEntry[] = [];
       for (const r of pick) {
@@ -606,3 +608,92 @@ export async function detachLocal(tripId: string): Promise<void> {
 }
 
 export const newTripId = () => uuid();
+
+/**
+ * 从云端历史版本（trip_versions）找回最近的非空美食专区记录与照片：
+ * 从最新版本往前逐个扫描（最多 40 个版本），找到最近一次包含美食的快照后下载照片、写入本机，
+ * 若当前是主用户则顺便自动发布一个新版本同步给其他设备。
+ */
+export async function recoverFoodFromCloudHistory(
+  tripId: string,
+): Promise<{ restored: number; fromVersion?: number }> {
+  const be = await backend();
+  const s = await be.getSession();
+  if (!s) throw new Error('请先登录云端账号');
+  const trip = await db.trips.get(tripId);
+  if (!trip) throw new Error('旅程不存在');
+  const latestInfo = (await be.latest([tripId]))[0];
+  const topVer = Math.max(latestInfo?.version ?? 0, trip.cloud?.version ?? 0);
+  if (topVer <= 0) return { restored: 0 };
+
+  let foundVer: number | undefined;
+  let foundFoods: NonNullable<TripSnapshot['food']> = [];
+  const minVer = Math.max(1, topVer - 40);
+  for (let ver = topVer; ver >= minVer; ver -= 1) {
+    const v = await be.fetchVersion(tripId, ver);
+    if (v?.snapshot.food && v.snapshot.food.length > 0) {
+      foundVer = ver;
+      foundFoods = v.snapshot.food;
+      break;
+    }
+  }
+  if (!foundVer || !foundFoods.length) return { restored: 0 };
+
+  // 下载缺失的美食原图与缩略图
+  const wanted = new Map<string, { hash: string; mime?: string }>();
+  for (const f of foundFoods) {
+    if (!f.photoHash) continue;
+    const key = cloudBlobKey(f.photoHash);
+    if (!wanted.has(key)) wanted.set(key, { hash: f.photoHash, mime: f.photoMime });
+    if (f.thumbHash) {
+      const tk = thumbKeyOf(key);
+      if (!wanted.has(tk)) wanted.set(tk, { hash: f.thumbHash, mime: 'image/jpeg' });
+    }
+  }
+  const have = new Set(wanted.size ? ((await db.blobs.where('key').anyOf([...wanted.keys()]).primaryKeys()) as string[]) : []);
+  const blobsToPut: { key: string; blob: Blob }[] = [];
+  for (const [key, w] of wanted) {
+    if (have.has(key)) continue;
+    try {
+      const raw = await be.download(filePath(tripId, w.hash));
+      const blob = w.mime && raw.type !== w.mime ? new Blob([raw], { type: w.mime }) : raw;
+      blobsToPut.push({ key, blob });
+    } catch {
+      /* 单张缺失不影响其余美食恢复 */
+    }
+  }
+
+  const ts = now();
+  let restoredCount = 0;
+  await db.transaction('rw', db.foodEntries, db.blobs, async () => {
+    if (blobsToPut.length) await db.blobs.bulkPut(blobsToPut);
+    const cur = await db.foodEntries.where('tripId').equals(tripId).toArray();
+    const curIds = new Set(cur.map((x) => x.id));
+    const toPut: FoodEntry[] = [];
+    for (const f of foundFoods) {
+      if (curIds.has(f.id)) continue;
+      const { photoHash, photoMime: _m, thumbHash: _t, ...rest } = f;
+      void _m;
+      void _t;
+      toPut.push({
+        ...rest,
+        tripId,
+        ...(photoHash ? { photoKey: cloudBlobKey(photoHash) } : {}),
+        updatedAt: ts,
+      });
+    }
+    if (toPut.length) {
+      await db.foodEntries.bulkPut(toPut);
+      restoredCount = toPut.length;
+    }
+  });
+
+  if (restoredCount > 0 && trip.cloud?.role === 'owner') {
+    try {
+      await publishUpdate(tripId, `从 v${foundVer} 恢复美食专区`, false);
+    } catch {
+      /* 即使网络发布失败，本机也已经恢复好了 */
+    }
+  }
+  return { restored: restoredCount, fromVersion: foundVer };
+}

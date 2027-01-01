@@ -8,8 +8,9 @@ import { useThumb } from './photos';
 import { BackHeader, Dialog } from '../../components/Layout';
 import { Button } from '../../components/Basics';
 import { Icon } from '../../components/Icon';
-import { useFoodEntries } from '../../hooks/food';
+import { useFoodEntries, useFoodTrip } from '../../hooks/food';
 import { deleteFoodEntry } from '../../db/food';
+import { recoverFoodFromCloudHistory } from '../../cloud/sync';
 import {
   applyFoodFilter,
   countActiveFoodFilters,
@@ -32,14 +33,35 @@ export function backToGallery(nav: NavigateFunction): void {
 export default function DatabasePage() {
   const nav = useNavigate();
   const foods = useFoodEntries();
+  const foodTrip = useFoodTrip();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<FoodFilterCriteria>(EMPTY_FOOD_FILTER);
   const [filterOpen, setFilterOpen] = useState(false);
   const [del, setDel] = useState<FoodEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const missingCount = foods ? foods.filter((f) => !f.area?.trim() || !(f.mustEat && f.mustEat.length)).length : 0;
   const activeCount = countActiveFoodFilters(filter);
   const list = foods ? applyFoodFilter(foods, filter, q) : [];
+
+  const handleRecover = async () => {
+    if (!foodTrip || recovering) return;
+    setRecovering(true);
+    try {
+      const r = await recoverFoodFromCloudHistory(foodTrip.id);
+      if (r.restored > 0) {
+        toast(`已从云端历史版本 v${r.fromVersion} 找回 ${r.restored} 道美食`);
+      } else if (r.fromVersion) {
+        toast(`云端历史版本 v${r.fromVersion} 的美食都已在本机`);
+      } else {
+        toast('云端历史版本里没有找到已保存的美食');
+      }
+    } catch (e) {
+      toast(`找回失败：${(e as Error).message || '请稍后再试'}`);
+    } finally {
+      setRecovering(false);
+    }
+  };
 
   const remove = async () => {
     if (!del) return;
@@ -81,13 +103,23 @@ export default function DatabasePage() {
                 <Icon name="MapPin" size="sm" /> AI 一键补全地区与必吃（{missingCount}）
               </button>
             )}
+            {foodTrip && (
+              <button type="button" className={d.aiLink} disabled={recovering} onClick={() => void handleRecover()}>
+                <Icon name="RotateCcw" size="sm" /> {recovering ? '正在从云端找回…' : '从云端历史找回美食'}
+              </button>
+            )}
           </div>
           {foods === undefined ? null : foods.length === 0 ? (
             <div className={d.empty}>
               <Icon name="Utensils" size="lg" />
               <p className={d.emptyTitle}>还没有美食</p>
               <p className={d.emptyText}>新增第一道美食：上传照片、填写店名和地址，就会出现在美食专区的照片墙上。</p>
-              <Button icon="Plus" onClick={() => nav('/food/ai-import')}>
+              {foodTrip && (
+                <Button icon="RotateCcw" disabled={recovering} onClick={() => void handleRecover()}>
+                  {recovering ? '正在从云端历史找回…' : '从云端历史版本找回美食'}
+                </Button>
+              )}
+              <Button variant={foodTrip ? 'outline' : 'primary'} icon="Plus" onClick={() => nav('/food/ai-import')}>
                 让 AI 批量添加
               </Button>
               <Button variant="outline" icon="Plus" onClick={() => nav('/food/database/new')}>

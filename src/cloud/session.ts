@@ -442,7 +442,8 @@ export async function autoPushOwnerTrips(): Promise<AutoPushResult> {
         const { snapshot } = await currentSnapshot(t.id, 'fast');
         const diff = diffSnapshots(base?.snapshot, snapshot);
         const personalChanged = !sameOwnerPersonal(base?.snapshot.ownerPersonal, snapshot.ownerPersonal);
-        if (diff.count > 0 || personalChanged) {
+        const suspiciousFoodWipe = (base?.snapshot.food?.length ?? 0) >= 2 && (snapshot.food?.length ?? 0) === 0;
+        if (!suspiciousFoodWipe && (diff.count > 0 || personalChanged)) {
           await publishUpdate(t.id, '自动同步', false);
           out.pushed.push(t.title || '未命名旅程');
         }

@@ -112,6 +112,12 @@
   margin-top: var(--space-2); display: inline-flex; align-items: center; gap: var(--space-1); height: var(--h-btn-lg); padding: 0 var(--space-5);
   border-radius: var(--radius-full); background: var(--grad-btn-primary); color: var(--color-on-leather); box-shadow: var(--shadow-btn-primary); font-weight: 600;
 }
+.emptyBtnOutline {
+  display: inline-flex; align-items: center; gap: var(--space-1); height: var(--h-btn-lg); padding: 0 var(--space-5);
+  border-radius: var(--radius-full); background: var(--color-surface); color: var(--color-text);
+  border: 1px solid var(--color-border-strong); font-weight: 600;
+}
+.emptyBtnOutline:disabled { opacity: 0.6; }
 .none { padding: var(--space-6) 0; text-align: center; font-size: var(--fs-small); color: var(--color-text-3); }
 
 /* ———————— 上半屏主图 ———————— */

@@ -25,6 +25,8 @@ import {
 } from '../../domain/food';
 import { focusStyle } from '../../domain/guide';
 import { openExternal } from '../../links/openLink';
+import { recoverFoodFromCloudHistory } from '../../cloud/sync';
+import { toast } from '../../store/ui';
 
 type Phase = 'gallery' | 'opening' | 'expanded' | 'switching' | 'closing';
 type Cat = FoodCategory | 'all';
@@ -46,6 +48,7 @@ export default function GalleryPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const [phase, setPhase] = useState<Phase>('gallery');
   const [layout, setLayout] = useState<'gallery' | 'expanded'>('gallery');
   /** 现在在上半屏的美食 */
@@ -55,6 +58,25 @@ export default function GalleryPage() {
   const [outId, setOutId] = useState<string | null>(null);
   /** 在网格里占着位置但先隐藏（主图正飞回来） */
   const [landingId, setLandingId] = useState<string | null>(null);
+
+  const handleRecover = async () => {
+    if (!foodTrip || recovering) return;
+    setRecovering(true);
+    try {
+      const r = await recoverFoodFromCloudHistory(foodTrip.id);
+      if (r.restored > 0) {
+        toast(`已从云端历史版本 v${r.fromVersion} 找回 ${r.restored} 道美食`);
+      } else if (r.fromVersion) {
+        toast(`云端历史版本 v${r.fromVersion} 的美食都已在本机`);
+      } else {
+        toast('云端历史版本里没有找到已保存的美食');
+      }
+    } catch (e) {
+      toast(`找回失败：${(e as Error).message || '请稍后再试'}`);
+    } finally {
+      setRecovering(false);
+    }
+  };
 
   const page = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -474,7 +496,13 @@ export default function GalleryPage() {
               <Icon name="Utensils" size="lg" />
               <p className={g.emptyTitle}>美食册还是空的</p>
               <p className={g.emptyText}>去资料库加上第一道美食和它的照片，这里就会变成你的美食摄影展。</p>
-              <button type="button" className={g.emptyBtn} onClick={() => nav('/food/database/new')}>
+              {foodTrip && (
+                <button type="button" className={g.emptyBtn} disabled={recovering} onClick={() => void handleRecover()}>
+                  <Icon name="RotateCcw" size="sm" />
+                  {recovering ? '正在从云端历史找回…' : '从云端历史版本找回美食'}
+                </button>
+              )}
+              <button type="button" className={foodTrip ? g.emptyBtnOutline : g.emptyBtn} onClick={() => nav('/food/database/new')}>
                 <Icon name="Plus" size="sm" />
                 新增美食
               </button>
