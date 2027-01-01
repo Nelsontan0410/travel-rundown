@@ -86,3 +86,21 @@ export function tripToMd(trip: Trip, days: Day[], items: Item[]): SerializedTrip
   }
   return { md: lines.join('\n') + '\n', src };
 }
+
+/** 只把某一天导出为标准 Markdown（方便拉出单日给 AI 修改、下载备份、再放回这一天） */
+export function dayToMd(trip: Trip, day: Day, dayItems: Item[]): string {
+  const lines: string[] = [
+    `# ${one(trip.title)}`,
+    `- 日期: ${dmy(day.date)} ~ ${dmy(day.date)}`,
+    `- 出发地时区: ${trip.homeTz}`,
+  ];
+  if (trip.destination) lines.push(`- 目的地: ${one(trip.destination)}`);
+  lines.push('', `## Day ${day.index} | ${dmy(day.date)} | ${cell(day.city)} | ${day.tz}${day.title ? ` | ${cell(day.title)}` : ''}`);
+  if (day.note) lines.push(`- 备注: ${one(day.note)}`);
+  const its = [...dayItems].sort((a, b) => a.order - b.order);
+  for (const it of its) {
+    lines.push('');
+    lines.push(...itemLines(it, day.date));
+  }
+  return lines.join('\n') + '\n';
+}

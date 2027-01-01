@@ -1202,6 +1202,58 @@ export async function updateDay(dayId: string, patch: { title?: string; city?: s
   });
 }
 
+/** 用 AI 修改后的单日草稿替换这一天（不动其他天；同 key 的项目自动保留照片、排版、参考链接、关联机位/美食和预算） */
+export async function replaceDayItems(
+  tripId: string,
+  dayId: string,
+  draft: { title?: string; city?: string; note?: string; items: Omit<Item, 'id' | 'tripId' | 'dayId'>[] },
+): Promise<void> {
+  await db.transaction('rw', EDIT_TABLES(), async () => {
+    const day = await db.days.get(dayId);
+    if (!day || day.tripId !== tripId) return;
+
+    const nextDay: Day = {
+      ...day,
+      city: draft.city?.trim() || day.city,
+    };
+    if (draft.title?.trim()) nextDay.title = draft.title.trim();
+    else delete nextDay.title;
+    if (draft.note?.trim()) nextDay.note = draft.note.trim();
+    else delete nextDay.note;
+    await db.days.put(nextDay);
+
+    const oldItems = await db.items.where('dayId').equals(dayId).toArray();
+    const oldByKey = new Map(oldItems.map((it) => [it.key, it]));
+    await db.items.bulkDelete(oldItems.map((it) => it.id));
+
+    const usedIds = new Set<string>();
+    const usedKeys = new Set<string>();
+    const nextItems: Item[] = draft.items.map((raw, idx) => {
+      const key = makeItemKey(nextDay.date, raw.type, raw.title, usedKeys);
+      const prev = oldByKey.get(key);
+      const id = prev && !usedIds.has(prev.id) ? prev.id : uuid();
+      usedIds.add(id);
+      const merged: Item = {
+        ...raw,
+        id,
+        tripId,
+        dayId,
+        key,
+        order: idx,
+        ...(raw.budget === undefined && prev?.budget !== undefined ? { budget: prev.budget } : {}),
+        ...(prev?.photos?.length ? { photos: prev.photos } : {}),
+        ...(prev?.photos?.length && prev.photoLayout ? { photoLayout: prev.photoLayout } : {}),
+        ...(prev?.links?.length ? { links: prev.links } : {}),
+        ...(prev?.photoThemeId ? { photoThemeId: prev.photoThemeId } : {}),
+        ...(prev?.foodEntryId ? { foodEntryId: prev.foodEntryId } : {}),
+      };
+      return cleanItem(merged);
+    });
+    if (nextItems.length) await db.items.bulkPut(nextItems);
+    await afterEdit(tripId);
+  });
+}
+
 export async function updateTripInfo(tripId: string, patch: { title?: string; destination?: string }): Promise<void> {
   await db.transaction('rw', EDIT_TABLES(), async () => {
     const t = await db.trips.get(tripId);

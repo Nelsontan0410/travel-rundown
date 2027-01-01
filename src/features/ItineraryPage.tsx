@@ -27,6 +27,7 @@ import PhaseCard from '../components/PhaseCard';
 import FlightCountdown from '../components/FlightCountdown';
 import { pickToday } from '../domain/today';
 import { UpdateNotice } from './CloudParts';
+import { DayAiEditSheet } from './DayAiEditSheet';
 
 /** 01 每日行程（行程 Tab 的首页） */
 export default function ItineraryPage() {
@@ -43,6 +44,7 @@ export default function ItineraryPage() {
   const [now, setNow] = useState(() => new Date());
   const updates = useCloud((st) => st.updates);
   const [dayEdit, setDayEdit] = useState<{ title: string; city: string; note: string } | null>(null);
+  const [dayAiOpen, setDayAiOpen] = useState(false);
 
   useEffect(() => {
     if (paramId) void setLastTrip(paramId);
@@ -187,8 +189,21 @@ export default function ItineraryPage() {
           <Button size="sm" variant="outline" icon="Pencil" onClick={() => setDayEdit({ title: day.title ?? '', city: day.city, note: day.note ?? '' })}>
             编辑当天
           </Button>
+          <Button size="sm" variant="outline" icon="FileText" onClick={() => setDayAiOpen(true)}>
+            AI 改当天
+          </Button>
         </div>
         </div>
+      )}
+      {day && (
+        <DayAiEditSheet
+          key={day.id}
+          open={dayAiOpen}
+          onClose={() => setDayAiOpen(false)}
+          trip={trip}
+          day={day}
+          items={items}
+        />
       )}
       {day && (
         <Sheet open={!!dayEdit} onClose={() => setDayEdit(null)} title={`编辑 Day ${day.index}`}>
